@@ -17,6 +17,7 @@ export const LIMITES = {
   duvida: 0.055, // entre "duvida" e "marcada": marca fraca ou em X, gera aviso
   risco: 0.05, // traço saindo pelas diagonais: bolinha riscada (rasura)
   riscoNota: 0.3, // só se procura rasura em bolinha bem escura
+  destaque: 0.03, // questão "em branco", mas uma bolinha bem mais escura que as outras: marca fraca demais (aviso)
 };
 
 /** Lê uma foto. Devolve { ok, erro?, qr, versao, respostas, avisos, bolinhas, H }. */
@@ -121,6 +122,16 @@ function decidirGrupo(lista) {
   if (fracas.length) {
     motivos.push("marca fraca");
     if (!escolhidas.length && !riscadas.length) escolhidas = fracas;
+  }
+  // Rede de segurança: nada passou dos limites, mas uma bolinha se destaca das
+  // outras da mesma questão (X bem fino, foto escura ou borrada). Numa questão
+  // realmente em branco as bolinhas ficam quase iguais (diferença até ~0,01).
+  if (!marcadas.length && !fracas.length && lista.length > 1) {
+    const ord = [...lista].sort((a, b) => b.rel - a.rel);
+    if (ord[0].rel - ord[1].rel >= L.destaque) {
+      motivos.push("marca fraca");
+      escolhidas = [ord[0]];
+    }
   }
   return { valor: escolhidas.map((b) => b.valor).join(""), aviso: motivos.length ? motivos.join(", ") : null };
 }
