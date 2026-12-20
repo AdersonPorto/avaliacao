@@ -216,8 +216,12 @@ export function encaixarMarcadores(candidatos, layout) {
               if (razao < 0.55 || razao > 1.6) { tamanhoOk = false; break; }
             }
             if (!tamanhoOk) continue;
-            // nota: mais marcadores achados e menor erro é melhor
-            const nota = achados * 10 - erro + Math.min(...q.map((p) => p.contraste)) * 0.01;
+            // nota: mais marcadores achados, menor erro e quadrados de tamanhos
+            // parecidos é melhor. O tamanho evita trocar um quadrado por uma bolinha
+            // pintada, que com o cartão "encolhido" às vezes também se encaixa.
+            const todas = [...q, ...extras.map((p) => p.c)].map((p) => p.area);
+            const espalho = Math.log(Math.max(...todas) / Math.min(...todas));
+            const nota = achados * 10 - erro - 4 * espalho + Math.min(...q.map((p) => p.contraste)) * 0.01;
             if (!melhor || nota > melhor.nota) melhor = { nota, pares: [...pares, ...extras] };
           }
         }
@@ -239,4 +243,18 @@ function convexo(q) {
 /** Gira a correspondência em 180° (o cartão de cabeça para baixo tem os mesmos marcadores). */
 export function girar180(pares, layout) {
   return pares.map((p) => ({ ...p, u: layout.largura - p.u, v: layout.altura - p.v }));
+}
+
+/**
+ * Procura o cartão numa imagem pequena (um quadro da câmera ao vivo), sem ler as
+ * bolinhas. Serve para saber, várias vezes por segundo, se o cartão inteiro está
+ * à vista e parado. Devolve { pares, achados } em coordenadas da imagem dada
+ * (achados = quantos dos seis quadrados apareceram), ou null.
+ */
+export function acharCartao(img, layout, lado = 640) {
+  const red = cinzaReduzido(img, lado);
+  const encaixe = encaixarMarcadores(candidatosMarcador(red), layout);
+  if (!encaixe) return null;
+  const pares = encaixe.pares.map((p) => ({ nome: p.nome, u: p.u, v: p.v, x: p.x / red.escala, y: p.y / red.escala }));
+  return { pares, achados: pares.length };
 }

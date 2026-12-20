@@ -1,5 +1,6 @@
 // Página do protótipo: lê as fotos escolhidas e compara com as respostas esperadas.
 import { lerCartao, recortar, LIMITES } from "../src/leitor/ler-cartao.js";
+import { abrirCamera } from "./camera.js";
 
 const layout = await (await fetch("../testes/layout_T001.json")).json();
 const esperadas = await (await fetch("../testes/respostas_esperadas.json")).json();
@@ -34,6 +35,30 @@ async function lerArquivo(arquivo) {
   const t0 = performance.now();
   const r = lerCartao(img, layout, { decodificarQR });
   const ms = Math.round(performance.now() - t0);
+  mostrarLeitura(img, r, ms, arquivo.name);
+}
+
+// Câmera ao vivo. Com "?simular" no endereço, usa fotos escolhidas no lugar da câmera (testes no PC).
+const simular = new URLSearchParams(location.search).has("simular");
+const entradaSimulada = document.getElementById("fotos-simuladas");
+document.getElementById("abrir-camera").addEventListener("click", () => {
+  if (simular) entradaSimulada.click();
+  else abrirCamera({ layout, decodificarQR, aoLer: aoLerDaCamera, lidos: lidosNaCamera });
+});
+entradaSimulada.addEventListener("change", () => {
+  const arquivos = [...entradaSimulada.files];
+  entradaSimulada.value = "";
+  if (arquivos.length) abrirCamera({ layout, decodificarQR, aoLer: aoLerDaCamera, lidos: lidosNaCamera, simular: arquivos });
+});
+let numeroCamera = 0;
+const lidosNaCamera = new Set(); // vale enquanto a página estiver aberta
+function aoLerDaCamera(img, r, ms) {
+  numeroCamera++;
+  return mostrarLeitura(img, r, ms, `Câmera, cartão ${numeroCamera}`);
+}
+
+/** Mostra uma leitura na lista e devolve o selo ({ texto, classe }). */
+function mostrarLeitura(img, r, ms, titulo) {
   totais.fotos++;
   const bloco = document.createElement("section");
   bloco.className = "leitura";
@@ -41,10 +66,10 @@ async function lerArquivo(arquivo) {
 
   if (!r.ok) {
     totais.falhas++;
-    bloco.innerHTML = `<div class="topo"><h2>${esc(arquivo.name)}</h2><span class="selo erro">Não lido</span></div>
+    bloco.innerHTML = `<div class="topo"><h2>${esc(titulo)}</h2><span class="selo erro">Não lido</span></div>
       <p class="dados">${esc(r.erro)} Tente outra foto, com o cartão inteiro e os seis quadrados pretos aparecendo.</p>`;
     atualizarResumo();
-    return;
+    return { texto: "Não lido", classe: "erro" };
   }
 
   // compara com as respostas esperadas do cartão de teste (pelo ID do QR Code)
@@ -64,7 +89,9 @@ async function lerArquivo(arquivo) {
     for (const [q, v] of Object.entries(esp.respostas)) conferir(q, r.respostas[q], v);
   }
   const semAviso = divergencias.filter((d) => !d.avisado).length;
-  const selo = !esp ? ["aviso", "Sem gabarito de teste"] : semAviso ? ["erro", `${semAviso} erro(s) sem aviso`]
+  // sem o QR Code não dá para saber de quem é o cartão, e a imagem pode estar
+  // mal encaixada: a leitura não é confiável
+  const selo = !r.qr ? ["erro", "QR Code não lido: confira"] : !esp ? ["aviso", "Sem gabarito de teste"] : semAviso ? ["erro", `${semAviso} erro(s) sem aviso`]
     : divergencias.length ? ["aviso", "Divergência com aviso"] : r.avisos.length ? ["aviso", "Certo, com aviso"] : ["ok", "Tudo certo"];
 
   // recorte do nome (como na futura tela de nota) e cartão endireitado com as marcações
@@ -72,7 +99,7 @@ async function lerArquivo(arquivo) {
   const cartao = desenharCartao(img, r);
 
   bloco.innerHTML = `
-    <div class="topo"><h2>${esc(arquivo.name)}</h2><span class="selo ${selo[0]}">${selo[1]}</span></div>
+    <div class="topo"><h2>${esc(titulo)}</h2><span class="selo ${selo[0]}">${selo[1]}</span></div>
     <canvas class="nome"></canvas>
     <p class="dados">QR Code: <b>${esc(r.qr ?? "não lido")}</b> · Tipo de prova: <b>${esc(r.versao || "em branco")}</b> · ${ms} ms
       ${esp ? ` · ${esc(esp.cenario)}` : ""}</p>
@@ -86,6 +113,7 @@ async function lerArquivo(arquivo) {
   cartao.className = "cartao";
   bloco.append(cartao);
   atualizarResumo();
+  return { texto: selo[1], classe: selo[0] };
 }
 
 function desenharCartao(img, r) {

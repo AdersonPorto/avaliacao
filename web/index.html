@@ -20,8 +20,26 @@
   header p { margin: 0; color: var(--suave); }
   main { max-width: 980px; margin: 0 auto; padding: 8px 16px 40px; }
   .escolher { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0 18px; }
-  label.botao { background: var(--destaque); color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 600; cursor: pointer; }
+  .botao { background: var(--destaque); color: #fff; padding: 12px 18px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; border: 0; }
+  .botao.secundario { background: transparent; color: var(--destaque); border: 1.5px solid var(--destaque); }
   label.botao input { display: none; }
+  /* câmera em tela cheia */
+  body.com-camera { overflow: hidden; }
+  .camera { position: fixed; inset: 0; background: #000; z-index: 10; color: #fff; --ok: #5cc27e; --aviso: #f0a63a; --erro: #ff7a6e; }
+  .camera video, .camera canvas.sobre { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .camera .barra { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: rgba(0,0,0,.55); }
+  .camera .cima { top: 0; justify-content: space-between; }
+  .camera .baixo { bottom: 0; flex-direction: column; align-items: stretch; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .camera button { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 8px 14px; font: inherit; }
+  .camera button.ligada { background: #f0c53a; color: #000; }
+  .camera .contagem { font-weight: 600; }
+  .camera .dica { margin: 0; font-size: 1.05rem; text-align: center; }
+  .camera .ultimo { display: flex; align-items: center; gap: 10px; }
+  .camera .ultimo canvas { height: 44px; width: auto; border-radius: 4px; background: #fff; }
+  .camera .ultimo .selo { background: #000; }
+  .camera .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  .camera .flash.piscar { animation: piscar .35s ease-out; }
+  @keyframes piscar { from { opacity: .7; } to { opacity: 0; } }
   #resumo { color: var(--suave); }
   .leitura { background: var(--cartao); border: 1px solid var(--borda); border-radius: 12px; padding: 14px; margin-bottom: 16px; }
   .topo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
@@ -48,11 +66,13 @@
 <body>
 <header>
   <h1>Leitor de cartões — protótipo</h1>
-  <p>Escolha fotos dos cartões de teste. A leitura acontece neste aparelho: nenhuma foto sai daqui.</p>
+  <p>Abra a câmera e mostre os cartões um por um, ou escolha fotos. A leitura acontece neste aparelho: nenhuma imagem sai daqui.</p>
 </header>
 <main>
   <div class="escolher">
-    <label class="botao">Escolher fotos<input id="fotos" type="file" accept="image/*" multiple></label>
+    <button id="abrir-camera" class="botao" type="button">Abrir câmera</button>
+    <label class="botao secundario">Escolher fotos<input id="fotos" type="file" accept="image/*" multiple></label>
+    <input id="fotos-simuladas" type="file" accept="image/*" multiple hidden>
     <span id="resumo">Nenhuma foto lida ainda.</span>
   </div>
   <div id="leituras"></div>

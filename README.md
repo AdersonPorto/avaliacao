@@ -10,7 +10,7 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `ferramentas/gerar-cartoes-teste.js` — gera os cartões de teste da semana 1.
 - `testes/` — cartões de teste, roteiro de preenchimento e respostas esperadas (só dados fictícios).
 - `src/leitor/` — o leitor: acha os seis quadrados pretos, endireita a foto, mede cada bolinha e lê o QR Code.
-- `web/` — página do protótipo do leitor (semana 2).
+- `web/` — página do leitor: fotos escolhidas (semana 2) e câmera ao vivo com captura automática (semana 3, `web/camera.js`).
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
 
 ## Gerar os cartões de teste
@@ -31,12 +31,21 @@ node ferramentas/testar-leitor.js
 Opções: `--notas` mostra as medidas das bolinhas; `--girar` testa as fotos de cabeça para baixo;
 `--desenho pasta` grava cópias das fotos com o que o leitor encontrou.
 
-No navegador do PC ou do celular (na mesma rede Wi-Fi):
+Outros testes: `node ferramentas/testar-deteccao.js` (busca rápida dos quadrados, a da câmera ao vivo) e
+`node ferramentas/testar-resolucao.js 1280` (leitura com as fotos reduzidas ao tamanho de um quadro de vídeo).
+
+## Usar no celular
+
+A página publicada fica em https://adersonporto.github.io/avaliacao/ e se atualiza sozinha a cada envio ao GitHub.
+A câmera ao vivo só funciona em endereço https.
+
+No navegador do PC ou do celular (na mesma rede Wi-Fi), sem publicar:
 
 ```
 node ferramentas/servidor.js
 ```
 
-e abra o endereço que aparecer.
+e abra o endereço que aparecer. Para testar a câmera ao vivo no PC, sem câmera, abra o endereço com `?simular`
+no final (ex.: `http://localhost:8080/web/?simular`): o botão "Abrir câmera" pede fotos e finge uma câmera com elas.
 
 Nenhum dado real de aluno deve entrar nesta pasta nem no repositório.

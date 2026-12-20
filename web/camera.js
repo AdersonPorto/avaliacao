@@ -1,0 +1,311 @@
+// Câmera ao vivo com captura automática.
+//
+// Várias vezes por segundo, um quadro pequeno do vídeo é examinado só para achar
+// os seis quadrados pretos (rápido). Quando o cartão inteiro está à vista, perto o
+// bastante e parado por alguns quadros, o quadro em tamanho cheio é lido de
+// verdade. A leitura só vale se o QR Code também for lido: isso garante que a
+// imagem estava nítida e que o cartão foi encaixado no lugar certo.
+// Depois de ler, espera o cartão sair da frente antes de procurar o próximo.
+
+import { acharCartao } from "../src/leitor/marcadores.js";
+import { lerCartao, recortar } from "../src/leitor/ler-cartao.js";
+
+const LADO_RAPIDO = 640; // tamanho do quadro usado para achar os quadrados
+const QUADROS_FIRMES = 3; // quadros seguidos quase sem movimento antes de ler
+const MOVIMENTO_MAX = 0.012; // quanto pode mexer entre quadros (fração da diagonal)
+const AREA_MIN = 0.22; // o cartão deve ocupar ao menos esta fração do quadro
+const INTERVALO_MS = 90; // pausa mínima entre um exame e outro
+
+/**
+ * Abre a câmera em tela cheia.
+ * aoLer(img, r, ms) é chamado a cada cartão novo e devolve { texto, classe } para o aviso.
+ * lidos: QR Codes já lidos (para avisar cartão repetido, mesmo depois de fechar e abrir).
+ * simular: lista de arquivos de imagem para fingir uma câmera (testes no PC).
+ */
+export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Set(), simular = null }) {
+  const tela = document.createElement("div");
+  tela.className = "camera";
+  tela.innerHTML = `
+    <video playsinline muted></video>
+    <canvas class="sobre"></canvas>
+    <div class="barra cima">
+      <button class="fechar" type="button">Fechar</button>
+      <span class="contagem"></span>
+      <button class="lanterna" type="button" hidden>Lanterna</button>
+    </div>
+    <div class="barra baixo">
+      <p class="dica">Abrindo a câmera…</p>
+      <div class="ultimo" hidden><canvas></canvas><span></span></div>
+    </div>
+    <div class="flash"></div>`;
+  document.body.append(tela);
+  document.body.classList.add("com-camera");
+
+  const video = tela.querySelector("video");
+  const sobre = tela.querySelector("canvas.sobre");
+  const dica = tela.querySelector(".dica");
+  const contagem = tela.querySelector(".contagem");
+  const ultimo = tela.querySelector(".ultimo");
+  const flash = tela.querySelector(".flash");
+  const btLanterna = tela.querySelector(".lanterna");
+
+  let aberto = true;
+  let stream = null;
+  let paraSimulacao = null;
+  let travaTela = null;
+  const som = criarSom();
+  const atualizarContagem = () => (contagem.textContent = `${lidos.size} ${lidos.size === 1 ? "cartão lido" : "cartões lidos"}`);
+  atualizarContagem();
+
+  const fechar = () => {
+    aberto = false;
+    stream?.getTracks().forEach((t) => t.stop());
+    paraSimulacao?.();
+    travaTela?.release?.().catch(() => {});
+    tela.remove();
+    document.body.classList.remove("com-camera");
+  };
+  tela.querySelector(".fechar").addEventListener("click", fechar);
+
+  try {
+    if (simular) {
+      ({ stream, parar: paraSimulacao } = await cameraDeMentira(simular));
+    } else {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Este navegador não libera a câmera para esta página. Use o endereço que começa com https.");
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      });
+    }
+    video.srcObject = stream;
+    await video.play();
+  } catch (e) {
+    dica.textContent = e.name === "NotAllowedError"
+      ? "A câmera foi bloqueada. Libere o acesso à câmera nas permissões do navegador e tente de novo."
+      : `Não consegui abrir a câmera: ${e.message}`;
+    return;
+  }
+
+  // foco contínuo e lanterna, quando o aparelho permite
+  const trilha = stream.getVideoTracks()[0];
+  const recursos = trilha.getCapabilities?.() ?? {};
+  if (recursos.focusMode?.includes("continuous")) trilha.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+  if (recursos.torch) {
+    let ligada = false;
+    btLanterna.hidden = false;
+    btLanterna.addEventListener("click", async () => {
+      ligada = !ligada;
+      await trilha.applyConstraints({ advanced: [{ torch: ligada }] }).catch(() => {});
+      btLanterna.classList.toggle("ligada", ligada);
+    });
+  }
+  travaTela = await navigator.wakeLock?.request("screen").catch(() => null);
+
+  const pequeno = document.createElement("canvas");
+  const ctxP = pequeno.getContext("2d", { willReadFrequently: true });
+  const grande = document.createElement("canvas");
+  const ctxG = grande.getContext("2d", { willReadFrequently: true });
+
+  let estado = "procurando"; // procurando → (lê) → trocar → procurando
+  let anterior = null;
+  let firmes = 0;
+  let perdidos = 0;
+  let posLida = null;
+
+  while (aberto) {
+    await proximoQuadro(video);
+    if (!aberto) break;
+    const t0 = performance.now();
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) continue;
+
+    // quadro pequeno, só para achar os quadrados pretos
+    const esc = Math.min(1, LADO_RAPIDO / Math.max(vw, vh));
+    pequeno.width = Math.round(vw * esc);
+    pequeno.height = Math.round(vh * esc);
+    ctxP.drawImage(video, 0, 0, pequeno.width, pequeno.height);
+    const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, LADO_RAPIDO);
+    const cantos = achado?.pares.map((p) => ({ nome: p.nome, x: p.x / esc, y: p.y / esc })) ?? null;
+    const completo = cantos && achado.achados === 6;
+
+    if (estado === "trocar") {
+      // espera o cartão lido sair da frente (ou mudar bastante de lugar)
+      const saiu = !completo || deslocamento(cantos, posLida, vw, vh) > 0.15;
+      perdidos = saiu ? perdidos + 1 : 0;
+      if (perdidos >= 2) { estado = "procurando"; firmes = 0; anterior = null; }
+      desenhar(sobre, video, cantos, "lido");
+      if (estado === "trocar") dica.textContent = "Lido! Tire este cartão e mostre o próximo.";
+      await esperar(INTERVALO_MS - (performance.now() - t0));
+      continue;
+    }
+
+    if (!completo) {
+      firmes = 0; anterior = null;
+      dica.textContent = "Mostre o cartão inteiro, com os 6 quadrados pretos aparecendo.";
+      desenhar(sobre, video, cantos, "parcial");
+    } else if (areaDoCartao(cantos) / (vw * vh) < AREA_MIN) {
+      firmes = 0; anterior = cantos;
+      dica.textContent = "Aproxime o celular do cartão.";
+      desenhar(sobre, video, cantos, "longe");
+    } else {
+      firmes = anterior && deslocamento(cantos, anterior, vw, vh) < MOVIMENTO_MAX ? firmes + 1 : 0;
+      anterior = cantos;
+      desenhar(sobre, video, cantos, "firme");
+      dica.textContent = "Segure firme…";
+      if (firmes >= QUADROS_FIRMES) {
+        dica.textContent = "Lendo…";
+        await esperar(0); // deixa a tela mostrar "Lendo…"
+        // quadro em tamanho cheio para a leitura de verdade
+        const escG = Math.min(1, 2400 / Math.max(vw, vh));
+        grande.width = Math.round(vw * escG);
+        grande.height = Math.round(vh * escG);
+        ctxG.drawImage(video, 0, 0, grande.width, grande.height);
+        const img = ctxG.getImageData(0, 0, grande.width, grande.height);
+        const tL = performance.now();
+        const r = lerCartao(img, layout, { decodificarQR });
+        const ms = Math.round(performance.now() - tL);
+        if (!r.ok || !r.qr) {
+          // sem QR Code a leitura não é confiável (imagem tremida ou cartão mal encaixado)
+          firmes = 0;
+          dica.textContent = "Quase… segure o celular parado.";
+        } else if (lidos.has(r.qr)) {
+          estado = "trocar"; posLida = cantos; perdidos = 0;
+          som.aviso(); navigator.vibrate?.([60, 80, 60]);
+          mostrarUltimo(ultimo, img, r, layout, { texto: "Este cartão já foi lido", classe: "aviso" });
+        } else {
+          lidos.add(r.qr);
+          estado = "trocar"; posLida = cantos; perdidos = 0;
+          som.ok(); navigator.vibrate?.(80);
+          flash.classList.remove("piscar"); void flash.offsetWidth; flash.classList.add("piscar");
+          const selo = aoLer(img, r, ms);
+          atualizarContagem();
+          mostrarUltimo(ultimo, img, r, layout, selo);
+        }
+      }
+    }
+    await esperar(INTERVALO_MS - (performance.now() - t0));
+  }
+}
+
+/** Mostra, embaixo da câmera, o recorte do nome do último cartão lido. */
+function mostrarUltimo(caixa, img, r, layout, selo) {
+  const rn = layout.regiaoNome;
+  const nome = recortar(img, r.H, rn.u, rn.v, rn.largura, rn.altura * 0.75, 3);
+  const cv = caixa.querySelector("canvas");
+  cv.width = nome.width; cv.height = nome.height;
+  cv.getContext("2d").putImageData(new ImageData(nome.data, nome.width, nome.height), 0, 0);
+  const span = caixa.querySelector("span");
+  span.textContent = selo.texto;
+  span.className = `selo ${selo.classe}`;
+  caixa.hidden = false;
+}
+
+/** Desenha os quadrados achados por cima do vídeo. */
+function desenhar(cv, video, cantos, situacao) {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
+  if (!cantos) return;
+  // o vídeo aparece inteiro e centralizado (object-fit: contain)
+  const e = Math.min(W / video.videoWidth, H / video.videoHeight);
+  const ox = (W - video.videoWidth * e) / 2, oy = (H - video.videoHeight * e) / 2;
+  const cor = { lido: "#1f9d48", firme: "#2f8bff", longe: "#e08a00", parcial: "#e08a00" }[situacao];
+  const ordem = ["sup_esq", "sup_dir", "inf_dir", "inf_esq"];
+  const q = ordem.map((n) => cantos.find((c) => c.nome === n)).filter(Boolean);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = cor;
+  if (q.length === 4) {
+    ctx.beginPath();
+    q.forEach((c, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, ox + c.x * e, oy + c.y * e));
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.fillStyle = cor;
+  for (const c of cantos) {
+    ctx.beginPath();
+    ctx.arc(ox + c.x * e, oy + c.y * e, 9, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+function areaDoCartao(cantos) {
+  const ordem = ["sup_esq", "sup_dir", "inf_dir", "inf_esq"].map((n) => cantos.find((c) => c.nome === n));
+  let s = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = ordem[i], b = ordem[(i + 1) % 4];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return Math.abs(s) / 2;
+}
+
+/** Quanto o cartão se mexeu entre dois quadros (maior deslocamento de um quadrado, em fração da diagonal). */
+function deslocamento(a, b, vw, vh) {
+  if (!a || !b) return Infinity;
+  const diag = Math.hypot(vw, vh);
+  let m = 0;
+  for (const p of a) {
+    const q = b.find((x) => x.nome === p.nome);
+    if (!q) return Infinity;
+    m = Math.max(m, Math.hypot(p.x - q.x, p.y - q.y) / diag);
+  }
+  return m;
+}
+
+function proximoQuadro(video) {
+  return new Promise((ok) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => ok()) : requestAnimationFrame(() => ok())));
+}
+const esperar = (ms) => new Promise((ok) => setTimeout(ok, Math.max(0, ms)));
+
+/** Bipes curtos: um agudo para cartão lido, dois graves para cartão repetido. */
+function criarSom() {
+  let ctx = null;
+  try { ctx = new AudioContext(); } catch { /* sem som */ }
+  const bipe = (freq, inicio, dur) => {
+    if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, ctx.currentTime + inicio);
+    g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + inicio + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + inicio + dur);
+    o.connect(g).connect(ctx.destination);
+    o.start(ctx.currentTime + inicio);
+    o.stop(ctx.currentTime + inicio + dur + 0.02);
+  };
+  return { ok: () => bipe(1320, 0, 0.12), aviso: () => { bipe(440, 0, 0.1); bipe(440, 0.16, 0.1); } };
+}
+
+/**
+ * Câmera de mentira para testar no PC: mostra cada foto escolhida por alguns
+ * segundos, com um pequeno tremor no começo e uma tela vazia entre uma e outra
+ * (como quem troca o cartão).
+ */
+async function cameraDeMentira(arquivos) {
+  const fotos = [];
+  for (const a of arquivos) fotos.push(await createImageBitmap(a));
+  const cv = document.createElement("canvas");
+  cv.width = 1280; cv.height = 960;
+  const ctx = cv.getContext("2d");
+  const inicio = performance.now();
+  const ciclo = 3200, vazio = 700;
+  let ligado = true;
+  const pintar = () => {
+    if (!ligado) return;
+    const t = performance.now() - inicio;
+    const i = Math.floor(t / ciclo) % fotos.length;
+    const dentro = t % ciclo;
+    ctx.fillStyle = "#555";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    if (dentro > vazio) {
+      const f = fotos[i];
+      const e = Math.min(cv.width / f.width, cv.height / f.height);
+      const tremor = dentro < vazio + 600 ? 12 * Math.sin(dentro / 40) : 0;
+      ctx.drawImage(f, (cv.width - f.width * e) / 2 + tremor, (cv.height - f.height * e) / 2, f.width * e, f.height * e);
+    }
+    requestAnimationFrame(pintar);
+  };
+  pintar();
+  return { stream: cv.captureStream(30), parar: () => { ligado = false; } };
+}
