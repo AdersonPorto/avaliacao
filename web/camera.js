@@ -5,6 +5,8 @@
 // bastante e parado por alguns quadros, o quadro em tamanho cheio é lido de
 // verdade. A leitura só vale se o QR Code também for lido: isso garante que a
 // imagem estava nítida e que o cartão foi encaixado no lugar certo.
+// Se a leitura pelo vídeo falhar duas vezes seguidas, tira uma foto de verdade
+// (mais nítida que um quadro de vídeo), quando o aparelho permite.
 // Depois de ler, espera o cartão sair da frente antes de procurar o próximo.
 
 import { acharCartao } from "../src/leitor/marcadores.js";
@@ -13,7 +15,7 @@ import { lerCartao, recortar } from "../src/leitor/ler-cartao.js";
 const LADO_RAPIDO = 640; // tamanho do quadro usado para achar os quadrados
 const QUADROS_FIRMES = 3; // quadros seguidos quase sem movimento antes de ler
 const MOVIMENTO_MAX = 0.012; // quanto pode mexer entre quadros (fração da diagonal)
-const AREA_MIN = 0.22; // o cartão deve ocupar ao menos esta fração do quadro
+const PXMM_MIN = 4.5; // detalhe mínimo (pixels do vídeo por mm do cartão) para o QR Code ser lido
 const INTERVALO_MS = 90; // pausa mínima entre um exame e outro
 
 /**
@@ -35,6 +37,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     </div>
     <div class="barra baixo">
       <p class="dica">Abrindo a câmera…</p>
+      <p class="diag"></p>
       <div class="ultimo" hidden><canvas></canvas><span></span></div>
     </div>
     <div class="flash"></div>`;
@@ -48,6 +51,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   const ultimo = tela.querySelector(".ultimo");
   const flash = tela.querySelector(".flash");
   const btLanterna = tela.querySelector(".lanterna");
+  const diag = tela.querySelector(".diag");
 
   let aberto = true;
   let stream = null;
@@ -76,7 +80,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
       }
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 2560 }, height: { ideal: 1440 } },
       });
     }
     video.srcObject = stream;
@@ -102,6 +106,13 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     });
   }
   travaTela = await navigator.wakeLock?.request("screen").catch(() => null);
+  // foto de verdade (ImageCapture), para quando o quadro de vídeo não basta
+  const camFoto = !simular && "ImageCapture" in window ? new ImageCapture(trilha) : null;
+  const tirarFoto = async () => {
+    let blob;
+    try { blob = await camFoto.takePhoto({ fillLightMode: "off" }); } catch { blob = await camFoto.takePhoto(); }
+    return createImageBitmap(blob);
+  };
 
   const pequeno = document.createElement("canvas");
   const ctxP = pequeno.getContext("2d", { willReadFrequently: true });
@@ -113,6 +124,8 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let firmes = 0;
   let perdidos = 0;
   let posLida = null;
+  let falhasSeguidas = 0;
+  const cont = { falhas: 0, fotos: 0 };
 
   while (aberto) {
     await proximoQuadro(video);
@@ -129,6 +142,10 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, LADO_RAPIDO);
     const cantos = achado?.pares.map((p) => ({ nome: p.nome, x: p.x / esc, y: p.y / esc })) ?? null;
     const completo = cantos && achado.achados === 6;
+    const pxmm = cantos ? detalhe(cantos, layout) : 0;
+    const pxmmMin = Math.min(PXMM_MIN, (0.6 * Math.max(vw, vh)) / layout.largura); // vídeo pequeno: exige menos
+    diag.textContent = `vídeo ${vw}×${vh} · ${pxmm ? pxmm.toFixed(1) : "–"} px/mm (mín. ${pxmmMin.toFixed(1)}) · ` +
+      `falhas ${cont.falhas} · fotos ${cont.fotos}${camFoto ? "" : " · sem foto"}`;
 
     if (estado === "trocar") {
       // espera o cartão lido sair da frente (ou mudar bastante de lugar)
@@ -142,10 +159,10 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     }
 
     if (!completo) {
-      firmes = 0; anterior = null;
+      firmes = 0; anterior = null; falhasSeguidas = 0;
       dica.textContent = "Mostre o cartão inteiro, com os 6 quadrados pretos aparecendo.";
       desenhar(sobre, video, cantos, "parcial");
-    } else if (areaDoCartao(cantos) / (vw * vh) < AREA_MIN) {
+    } else if (pxmm < pxmmMin) {
       firmes = 0; anterior = cantos;
       dica.textContent = "Aproxime o celular do cartão.";
       desenhar(sobre, video, cantos, "longe");
@@ -157,25 +174,36 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
       if (firmes >= QUADROS_FIRMES) {
         dica.textContent = "Lendo…";
         await esperar(0); // deixa a tela mostrar "Lendo…"
-        // quadro em tamanho cheio para a leitura de verdade
-        const escG = Math.min(1, 2400 / Math.max(vw, vh));
-        grande.width = Math.round(vw * escG);
-        grande.height = Math.round(vh * escG);
-        ctxG.drawImage(video, 0, 0, grande.width, grande.height);
+        // depois de duas falhas com o vídeo, tenta uma foto de verdade
+        let fonte = video, fw = vw, fh = vh;
+        if (falhasSeguidas >= 2 && camFoto) {
+          dica.textContent = "Tirando uma foto…";
+          try { fonte = await tirarFoto(); fw = fonte.width; fh = fonte.height; cont.fotos++; } catch { fonte = video; }
+        }
+        // imagem em tamanho cheio para a leitura de verdade
+        const escG = Math.min(1, 2400 / Math.max(fw, fh));
+        grande.width = Math.round(fw * escG);
+        grande.height = Math.round(fh * escG);
+        ctxG.drawImage(fonte, 0, 0, grande.width, grande.height);
         const img = ctxG.getImageData(0, 0, grande.width, grande.height);
         const tL = performance.now();
         const r = lerCartao(img, layout, { decodificarQR });
         const ms = Math.round(performance.now() - tL);
         if (!r.ok || !r.qr) {
-          // sem QR Code a leitura não é confiável (imagem tremida ou cartão mal encaixado)
-          firmes = 0;
+          // sem QR Code a leitura não é confiável (imagem tremida ou cartão mal encaixado);
+          // tenta de novo no próximo quadro parado, sem esperar tudo outra vez
+          cont.falhas++;
+          falhasSeguidas++;
+          firmes = QUADROS_FIRMES - 1;
           dica.textContent = "Quase… segure o celular parado.";
         } else if (lidos.has(r.qr)) {
+          falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
           som.aviso(); navigator.vibrate?.([60, 80, 60]);
           mostrarUltimo(ultimo, img, r, layout, { texto: "Este cartão já foi lido", classe: "aviso" });
         } else {
           lidos.add(r.qr);
+          falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
           som.ok(); navigator.vibrate?.(80);
           flash.classList.remove("piscar"); void flash.offsetWidth; flash.classList.add("piscar");
@@ -231,14 +259,11 @@ function desenhar(cv, video, cantos, situacao) {
   }
 }
 
-function areaDoCartao(cantos) {
-  const ordem = ["sup_esq", "sup_dir", "inf_dir", "inf_esq"].map((n) => cantos.find((c) => c.nome === n));
-  let s = 0;
-  for (let i = 0; i < 4; i++) {
-    const a = ordem[i], b = ordem[(i + 1) % 4];
-    s += a.x * b.y - b.x * a.y;
-  }
-  return Math.abs(s) / 2;
+/** Detalhe da imagem: quantos pixels do vídeo cabem em 1 mm do cartão (pelos lados de cima e de baixo). */
+function detalhe(cantos, layout) {
+  const p = (n) => cantos.find((c) => c.nome === n);
+  const lados = [["sup_esq", "sup_dir"], ["inf_esq", "inf_dir"]].map(([a, b]) => Math.hypot(p(a).x - p(b).x, p(a).y - p(b).y));
+  return Math.min(...lados) / layout.largura;
 }
 
 /** Quanto o cartão se mexeu entre dois quadros (maior deslocamento de um quadrado, em fração da diagonal). */

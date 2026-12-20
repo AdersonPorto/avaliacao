@@ -43,10 +43,14 @@ export function lerCartao(img, layout, { decodificarQR } = {}) {
   // QR Code: recorta a região já endireitada e entrega ao decodificador
   let qr = null;
   if (decodificarQR) {
-    for (const pxmm of [10, 7, 14]) {
+    // tenta alguns tamanhos e, se falhar, uma versão só em preto e branco
+    // (ajuda quando a imagem está um pouco borrada ou com pouco contraste)
+    tentativas: for (const pxmm of [10, 7, 14]) {
       const rec = recortar(img, H, q.u - 2, q.v - 2, q.tamanho + 4, q.tamanho + 4, pxmm);
-      const r = decodificarQR(rec.data, rec.width, rec.height);
-      if (r) { qr = r; break; }
+      for (const versao of [rec, pretoEBranco(rec, 0.5), pretoEBranco(rec, 0.65), pretoEBranco(rec, 0.35)]) {
+        const r = decodificarQR(versao.data, versao.width, versao.height);
+        if (r) { qr = r; break tentativas; }
+      }
     }
   }
 
@@ -179,16 +183,37 @@ export function recortar(img, H, u, v, lu, lv, pxmm) {
   const data = new Uint8ClampedArray(width * height * 4);
   for (let j = 0; j < height; j++) {
     for (let i = 0; i < width; i++) {
+      // interpolação bilinear: mistura os 4 pixels vizinhos (imagem mais suave
+      // quando a foto tem pouca resolução, como um quadro de vídeo)
       const [x, y] = H(u + (i + 0.5) / pxmm, v + (j + 0.5) / pxmm);
-      const xi = Math.min(img.width - 1, Math.max(0, Math.round(x)));
-      const yi = Math.min(img.height - 1, Math.max(0, Math.round(y)));
-      const s = (yi * img.width + xi) * 4;
+      const xc = Math.min(img.width - 1.001, Math.max(0, x - 0.5));
+      const yc = Math.min(img.height - 1.001, Math.max(0, y - 0.5));
+      const x0 = Math.floor(xc), y0 = Math.floor(yc);
+      const fx = xc - x0, fy = yc - y0;
+      const a = (y0 * img.width + x0) * 4, b = a + 4, c = a + img.width * 4, d = c + 4;
       const o = (j * width + i) * 4;
-      data[o] = img.data[s];
-      data[o + 1] = img.data[s + 1];
-      data[o + 2] = img.data[s + 2];
+      for (let k = 0; k < 3; k++) {
+        data[o + k] = (img.data[a + k] * (1 - fx) + img.data[b + k] * fx) * (1 - fy) + (img.data[c + k] * (1 - fx) + img.data[d + k] * fx) * fy;
+      }
       data[o + 3] = 255;
     }
   }
   return { data, width, height };
+}
+
+/** Cópia em preto e branco puro. O corte fica entre a tinta e o papel da própria imagem (fracao 0,5 = no meio). */
+function pretoEBranco(rec, fracao) {
+  const n = rec.width * rec.height;
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = (rec.data[4 * i] + rec.data[4 * i + 1] + rec.data[4 * i + 2]) / 3;
+  const ord = Float32Array.from(g).sort();
+  const escuro = ord[Math.floor(n * 0.1)], claro = ord[Math.floor(n * 0.9)];
+  const corte = escuro + (claro - escuro) * fracao;
+  const data = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const v = g[i] < corte ? 0 : 255;
+    data[4 * i] = data[4 * i + 1] = data[4 * i + 2] = v;
+    data[4 * i + 3] = 255;
+  }
+  return { data, width: rec.width, height: rec.height };
 }
