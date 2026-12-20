@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "leitor",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["ferramentas/servidor.js"],
+      "port": 8080
+    }
+  ]
+}

@@ -1,3 +1,6 @@
 ﻿node_modules/
 *.log
 
+
+# Fotos dos cartões de teste: ficam só no computador (decisão de 19/12/2026)
+testes/fotos/

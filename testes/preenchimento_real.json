@@ -1,0 +1,7 @@
+{
+  "explicacao": "Questões em que o professor marcou no papel algo diferente do roteiro (conferido nas fotos e confirmado pelo professor em 19/12/2026). Para testar o leitor, vale o que está no papel.",
+  "diferencas": [
+    { "cartao": 5, "questao": "26", "roteiro": "D", "papel": "E" },
+    { "cartao": 9, "questao": "28", "roteiro": "D", "papel": "E" }
+  ]
+}
