@@ -6,6 +6,9 @@ const layout = await (await fetch("../testes/layout_T001.json")).json();
 const esperadas = await (await fetch("../testes/respostas_esperadas.json")).json();
 const real = await (await fetch("../testes/preenchimento_real.json")).json();
 for (const d of real.diferencas) esperadas.cartoes.find((c) => c.cartao === d.cartao).respostas[d.questao] = d.papel;
+// lote 2 (cartões 2-01 a 2-30, IDs 90101 a 90130)
+const lote2 = await fetch("../testes/lote2/respostas_esperadas.json").then((r) => (r.ok ? r.json() : { cartoes: [] })).catch(() => ({ cartoes: [] }));
+esperadas.cartoes.push(...lote2.cartoes);
 
 const decodificarQR = (data, w, h) => window.jsQR(data, w, h)?.data ?? null;
 const entrada = document.getElementById("fotos");

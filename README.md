@@ -8,6 +8,7 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `src/layout.js` — a "planta" do cartão: posição de cada bolinha, em milímetros. O PDF e o leitor usam a mesma planta.
 - `src/desenhar-pdf.js` — desenha os cartões em PDF.
 - `ferramentas/gerar-cartoes-teste.js` — gera os cartões de teste da semana 1.
+- `ferramentas/gerar-lote2.js` — gera o lote 2 (30 cartões novos para o ponto de controle da leitura), em `testes/lote2/`.
 - `testes/` — cartões de teste, roteiro de preenchimento e respostas esperadas (só dados fictícios).
 - `src/leitor/` — o leitor: acha os seis quadrados pretos, endireita a foto, mede cada bolinha e lê o QR Code.
 - `web/` — página do leitor: fotos escolhidas (semana 2) e câmera ao vivo com captura automática (semana 3, `web/camera.js`).

@@ -16,7 +16,7 @@ const tipos = {
   ".png": "image/png",
 };
 // só estas pastas ficam acessíveis (as fotos de teste não são servidas)
-const permitidas = ["web/", "src/", "testes/layout_", "testes/respostas_esperadas.json", "testes/preenchimento_real.json", "index.html"];
+const permitidas = ["web/", "src/", "testes/layout_", "testes/respostas_esperadas.json", "testes/preenchimento_real.json", "testes/lote2/respostas_esperadas.json", "index.html"];
 
 http
   .createServer((req, res) => {
