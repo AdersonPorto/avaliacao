@@ -28,6 +28,8 @@ const INTERVALO_MS = 90; // pausa mínima entre um exame e outro
  * lidos: QR Codes já lidos (para avisar cartão repetido, mesmo depois de fechar e abrir).
  * simular: lista de arquivos de imagem para fingir uma câmera (testes no PC).
  */
+let leiturasNaPagina = 0; // conta também as releituras do mesmo cartão (botão "Repetidos")
+
 export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Set(), simular = null }) {
   const tela = document.createElement("div");
   tela.className = "camera";
@@ -39,6 +41,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
       <span class="contagem"></span>
       <span class="botoes">
         <button class="voz" type="button"></button>
+        <button class="repetidos" type="button"></button>
         <button class="lanterna" type="button" hidden>Lanterna</button>
       </span>
     </div>
@@ -70,7 +73,21 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   const mostrarVoz = () => { btVoz.textContent = voz.ligada ? "Voz: sim" : "Voz: não"; btVoz.classList.toggle("ligada", voz.ligada); };
   mostrarVoz();
   btVoz.addEventListener("click", () => { voz.alternar(); mostrarVoz(); });
-  const atualizarContagem = () => (contagem.textContent = `${lidos.size} ${lidos.size === 1 ? "cartão lido" : "cartões lidos"}`);
+  // PROVISÓRIO (fase de testes): deixa ler o mesmo cartão mais de uma vez,
+  // por exemplo o original e a cópia, que têm o mesmo QR Code.
+  let repetidos = localStorage.getItem("leitor.repetidos") === "sim";
+  const btRep = tela.querySelector(".repetidos");
+  const mostrarRep = () => { btRep.textContent = repetidos ? "Repetir: sim" : "Repetir: não"; btRep.classList.toggle("ligada", repetidos); };
+  mostrarRep();
+  btRep.addEventListener("click", () => {
+    repetidos = !repetidos;
+    localStorage.setItem("leitor.repetidos", repetidos ? "sim" : "nao");
+    mostrarRep();
+  });
+  const atualizarContagem = () => {
+    const n = lidos.size;
+    contagem.textContent = leiturasNaPagina > n ? `${leiturasNaPagina} leituras` : `${n} ${n === 1 ? "cartão lido" : "cartões lidos"}`;
+  };
   atualizarContagem();
 
   const fechar = () => {
@@ -232,7 +249,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
           falhasSeguidas++;
           firmes = QUADROS_FIRMES - 1;
           dica.textContent = "Quase… segure o celular parado.";
-        } else if (lidos.has(r.qr)) {
+        } else if (lidos.has(r.qr) && !repetidos) {
           falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
           voz.calar(); som.aviso(); navigator.vibrate?.([60, 80, 60]);
@@ -240,6 +257,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
           mostrarUltimo(ultimo, img, r, layout, { texto: "Este cartão já foi lido", classe: "aviso" });
         } else {
           lidos.add(r.qr);
+          leiturasNaPagina++;
           falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
           voz.calar(); som.ok(); navigator.vibrate?.(80);
