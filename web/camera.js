@@ -13,6 +13,7 @@ import { acharCartao } from "../src/leitor/marcadores.js";
 import { lerCartao, recortar } from "../src/leitor/ler-cartao.js";
 
 const LADO_RAPIDO = 640; // tamanho do quadro usado para achar os quadrados
+const LADO_LONGE = 960; // de vez em quando, sem cartão à vista, tenta maior (cartão longe)
 const QUADROS_FIRMES = 3; // quadros seguidos quase sem movimento antes de ler
 const MOVIMENTO_MAX = 0.012; // quanto pode mexer entre quadros (fração da diagonal)
 const PXMM_MIN = 4.5; // detalhe mínimo (pixels do vídeo por mm do cartão) para o QR Code ser lido
@@ -33,7 +34,10 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     <div class="barra cima">
       <button class="fechar" type="button">Fechar</button>
       <span class="contagem"></span>
-      <button class="lanterna" type="button" hidden>Lanterna</button>
+      <span class="botoes">
+        <button class="voz" type="button"></button>
+        <button class="lanterna" type="button" hidden>Lanterna</button>
+      </span>
     </div>
     <div class="barra baixo">
       <p class="dica">Abrindo a câmera…</p>
@@ -58,11 +62,17 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let paraSimulacao = null;
   let travaTela = null;
   const som = criarSom();
+  const voz = criarVoz(); // precisa ser criada já no toque em "Abrir câmera"
+  const btVoz = tela.querySelector(".voz");
+  const mostrarVoz = () => { btVoz.textContent = voz.ligada ? "Voz: sim" : "Voz: não"; btVoz.classList.toggle("ligada", voz.ligada); };
+  mostrarVoz();
+  btVoz.addEventListener("click", () => { voz.alternar(); mostrarVoz(); });
   const atualizarContagem = () => (contagem.textContent = `${lidos.size} ${lidos.size === 1 ? "cartão lido" : "cartões lidos"}`);
   atualizarContagem();
 
   const fechar = () => {
     aberto = false;
+    voz.calar();
     stream?.getTracks().forEach((t) => t.stop());
     paraSimulacao?.();
     travaTela?.release?.().catch(() => {});
@@ -125,6 +135,9 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let perdidos = 0;
   let posLida = null;
   let falhasSeguidas = 0;
+  let quadro = 0;
+  let semCartao = false;
+  let usarLonge = false;
   const cont = { falhas: 0, fotos: 0 };
 
   while (aberto) {
@@ -134,16 +147,23 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     const vw = video.videoWidth, vh = video.videoHeight;
     if (!vw || !vh) continue;
 
-    // quadro pequeno, só para achar os quadrados pretos
-    const esc = Math.min(1, LADO_RAPIDO / Math.max(vw, vh));
+    // quadro pequeno, só para achar os quadrados pretos. Se o cartão não aparece,
+    // a cada 3 exames tenta um quadro maior: o cartão pode estar longe demais
+    // para o quadro pequeno, e aí a orientação certa é "mais perto"
+    quadro++;
+    const lado = usarLonge || (semCartao && quadro % 3 === 0) ? LADO_LONGE : LADO_RAPIDO;
+    const esc = Math.min(1, lado / Math.max(vw, vh));
     pequeno.width = Math.round(vw * esc);
     pequeno.height = Math.round(vh * esc);
     ctxP.drawImage(video, 0, 0, pequeno.width, pequeno.height);
-    const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, LADO_RAPIDO);
+    const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, lado);
+    semCartao = !achado;
+    usarLonge = lado === LADO_LONGE && !!achado; // achou longe: continua no quadro maior
     const cantos = achado?.pares.map((p) => ({ nome: p.nome, x: p.x / esc, y: p.y / esc })) ?? null;
     const completo = cantos && achado.achados === 6;
     const pxmm = cantos ? detalhe(cantos, layout) : 0;
     const pxmmMin = Math.min(PXMM_MIN, (0.6 * Math.max(vw, vh)) / layout.largura); // vídeo pequeno: exige menos
+    if (usarLonge && pxmm >= pxmmMin * 1.2) usarLonge = false; // já está perto: volta ao quadro pequeno
     diag.textContent = `vídeo ${vw}×${vh} · ${pxmm ? pxmm.toFixed(1) : "–"} px/mm (mín. ${pxmmMin.toFixed(1)}) · ` +
       `falhas ${cont.falhas} · fotos ${cont.fotos}${camFoto ? "" : " · sem foto"}`;
 
@@ -154,6 +174,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
       if (perdidos >= 2) { estado = "procurando"; firmes = 0; anterior = null; }
       desenhar(sobre, video, cantos, "lido");
       if (estado === "trocar") dica.textContent = "Lido! Tire este cartão e mostre o próximo.";
+      voz.orientar(null);
       await esperar(INTERVALO_MS - (performance.now() - t0));
       continue;
     }
@@ -161,16 +182,19 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     if (!completo) {
       firmes = 0; anterior = null; falhasSeguidas = 0;
       dica.textContent = "Mostre o cartão inteiro, com os 6 quadrados pretos aparecendo.";
+      voz.orientar(cantos ? "inteiro" : null); // só fala se parte do cartão está à vista
       desenhar(sobre, video, cantos, "parcial");
     } else if (pxmm < pxmmMin) {
       firmes = 0; anterior = cantos;
       dica.textContent = "Aproxime o celular do cartão.";
+      voz.orientar("perto");
       desenhar(sobre, video, cantos, "longe");
     } else {
       firmes = anterior && deslocamento(cantos, anterior, vw, vh) < MOVIMENTO_MAX ? firmes + 1 : 0;
       anterior = cantos;
       desenhar(sobre, video, cantos, "firme");
       dica.textContent = "Segure firme…";
+      voz.orientar("firme");
       if (firmes >= QUADROS_FIRMES) {
         dica.textContent = "Lendo…";
         await esperar(0); // deixa a tela mostrar "Lendo…"
@@ -199,13 +223,14 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
         } else if (lidos.has(r.qr)) {
           falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
-          som.aviso(); navigator.vibrate?.([60, 80, 60]);
+          voz.calar(); som.aviso(); navigator.vibrate?.([60, 80, 60]);
+          voz.falar("Cartão já lido");
           mostrarUltimo(ultimo, img, r, layout, { texto: "Este cartão já foi lido", classe: "aviso" });
         } else {
           lidos.add(r.qr);
           falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
-          som.ok(); navigator.vibrate?.(80);
+          voz.calar(); som.ok(); navigator.vibrate?.(80);
           flash.classList.remove("piscar"); void flash.offsetWidth; flash.classList.add("piscar");
           const selo = aoLer(img, r, ms);
           atualizarContagem();
@@ -283,6 +308,59 @@ function proximoQuadro(video) {
   return new Promise((ok) => (video.requestVideoFrameCallback ? video.requestVideoFrameCallback(() => ok()) : requestAnimationFrame(() => ok())));
 }
 const esperar = (ms) => new Promise((ok) => setTimeout(ok, Math.max(0, ms)));
+
+/**
+ * Orientações faladas, para quem está segurando o celular sem ver a tela.
+ * Cada orientação só é falada depois que a situação dura um pouco (para não
+ * falar à toa enquanto a mão se acomoda) e não se repete antes de alguns segundos.
+ * A escolha "Voz: sim/não" fica guardada no aparelho.
+ */
+function criarVoz() {
+  const fala = window.speechSynthesis;
+  const frases = { inteiro: "Mostre o cartão inteiro", perto: "Mais perto", firme: "Segure firme" };
+  let ligada = fala ? localStorage.getItem("leitor.voz") !== "nao" : false;
+  let atual = null, desde = 0, ultima = null, quando = 0;
+  let vozPt = null;
+  const escolherVoz = () => {
+    const vozes = fala?.getVoices() ?? [];
+    vozPt = vozes.find((v) => v.lang === "pt-BR") || vozes.find((v) => v.lang?.startsWith("pt")) || null;
+  };
+  if (fala) {
+    escolherVoz();
+    fala.addEventListener?.("voiceschanged", escolherVoz);
+    // alguns celulares só liberam a fala depois de um toque: uma fala vazia "destrava"
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0;
+    fala.speak(u);
+  }
+  const falar = (texto) => {
+    if (!ligada || !fala) return;
+    fala.cancel();
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = "pt-BR";
+    if (vozPt) u.voice = vozPt;
+    u.rate = 1.1;
+    fala.speak(u);
+  };
+  return {
+    get ligada() { return ligada; },
+    alternar() {
+      ligada = fala ? !ligada : false;
+      localStorage.setItem("leitor.voz", ligada ? "sim" : "nao");
+      if (!ligada) fala?.cancel();
+    },
+    falar,
+    calar() { fala?.cancel(); atual = null; },
+    orientar(chave) {
+      const agora = performance.now();
+      if (chave !== atual) { atual = chave; desde = agora; return; }
+      if (!chave || agora - desde < 800) return;
+      if (chave === ultima && agora - quando < 5000) return;
+      ultima = chave; quando = agora;
+      falar(frases[chave]);
+    },
+  };
+}
 
 /** Bipes curtos: um agudo para cartão lido, dois graves para cartão repetido. */
 function criarSom() {

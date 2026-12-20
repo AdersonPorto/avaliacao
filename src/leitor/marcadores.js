@@ -62,7 +62,7 @@ function mediaLocal(g, w, h, r) {
 }
 
 /** Lista as manchas escuras com forma de quadrado (candidatas a marcador). */
-export function candidatosMarcador(red) {
+export function candidatosMarcador(red, { areaMin = 40 } = {}) {
   const { g, w, h } = red;
   const r = Math.max(8, Math.round(Math.max(w, h) / 25));
   const media = mediaLocal(g, w, h, r);
@@ -93,7 +93,7 @@ export function candidatosMarcador(red) {
       if (y > 0 && escuro[p - w] && !visto[p - w]) { visto[p - w] = 1; pilha[topo++] = p - w; }
       if (y < h - 1 && escuro[p + w] && !visto[p + w]) { visto[p + w] = 1; pilha[topo++] = p + w; }
     }
-    if (toca || n < 40 || n > areaMax) continue;
+    if (toca || n < areaMin || n > areaMax) continue;
     let sx = 0, sy = 0, sg = 0;
     for (let k = 0; k < n; k++) {
       const x = pix[k] % w;
@@ -253,7 +253,9 @@ export function girar180(pares, layout) {
  */
 export function acharCartao(img, layout, lado = 640) {
   const red = cinzaReduzido(img, lado);
-  const encaixe = encaixarMarcadores(candidatosMarcador(red), layout);
+  // aceita manchas menores: com o cartão longe, os quadrados ficam pequenos no
+  // quadro reduzido, e é justamente aí que é preciso dizer "mais perto"
+  const encaixe = encaixarMarcadores(candidatosMarcador(red, { areaMin: 12 }), layout);
   if (!encaixe) return null;
   const pares = encaixe.pares.map((p) => ({ nome: p.nome, u: p.u, v: p.v, x: p.x / red.escala, y: p.y / red.escala }));
   return { pares, achados: pares.length };
