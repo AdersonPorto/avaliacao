@@ -5,6 +5,7 @@
 // achar seis que se encaixam no desenho do cartão (quatro cantos e dois meios).
 
 import { homografia } from "./geometria.js";
+import { normalizarLuz } from "./luz.js";
 
 /** Converte a foto para tons de cinza, reduzida para no máximo `lado` pixels. */
 export function cinzaReduzido(img, lado = 1000) {
@@ -63,11 +64,12 @@ function mediaLocal(g, w, h, r) {
 
 /** Lista as manchas escuras com forma de quadrado (candidatas a marcador). */
 export function candidatosMarcador(red, { areaMin = 40 } = {}) {
-  const { g, w, h } = red;
+  const { w, h } = red;
   const r = Math.max(8, Math.round(Math.max(w, h) / 25));
-  const media = mediaLocal(g, w, h, r);
+  // brilho relativo ao papel do lugar (tira sombras); escuro = bem abaixo do papel
+  const g = normalizarLuz(red.g, w, h, r, 0);
   const escuro = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) escuro[i] = g[i] < media[i] * 0.75 ? 1 : 0;
+  for (let i = 0; i < w * h; i++) escuro[i] = g[i] < 0.72 ? 1 : 0;
 
   const visto = new Uint8Array(w * h);
   const pilha = new Int32Array(w * h);

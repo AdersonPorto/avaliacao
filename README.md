@@ -32,7 +32,8 @@ Opções: `--notas` mostra as medidas das bolinhas; `--girar` testa as fotos de 
 `--desenho pasta` grava cópias das fotos com o que o leitor encontrou.
 
 Outros testes: `node ferramentas/testar-deteccao.js` (busca rápida dos quadrados, a da câmera ao vivo) e
-`node ferramentas/testar-resolucao.js 1280` (leitura com as fotos reduzidas ao tamanho de um quadro de vídeo).
+`node ferramentas/testar-resolucao.js 1280` (leitura com as fotos reduzidas ao tamanho de um quadro de vídeo) e
+`node ferramentas/testar-sombra.js 0.45 3` (sombras artificiais: escurecimento e largura da borda da sombra em mm).
 
 ## Usar no celular
 

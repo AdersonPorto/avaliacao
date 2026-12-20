@@ -7,6 +7,7 @@
 
 import { homografia } from "./geometria.js";
 import { cinzaReduzido, candidatosMarcador, encaixarMarcadores, girar180 } from "./marcadores.js";
+import { normalizarLuz, estimarPapel } from "./luz.js";
 
 // Limites de decisão (ajustados com as fotos de teste de 19/12/2026).
 // As notas são medidas em relação à bolinha vazia típica do mesmo cartão
@@ -19,7 +20,7 @@ export const LIMITES = {
 };
 
 /** Lê uma foto. Devolve { ok, erro?, qr, versao, respostas, avisos, bolinhas, H }. */
-export function lerCartao(img, layout, { decodificarQR } = {}) {
+export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {}) {
   const red = cinzaReduzido(img, 1000);
   const candidatos = candidatosMarcador(red);
   const encaixe = encaixarMarcadores(candidatos, layout);
@@ -47,7 +48,7 @@ export function lerCartao(img, layout, { decodificarQR } = {}) {
     // (ajuda quando a imagem está um pouco borrada ou com pouco contraste)
     tentativas: for (const pxmm of [10, 7, 14]) {
       const rec = recortar(img, H, q.u - 2, q.v - 2, q.tamanho + 4, q.tamanho + 4, pxmm);
-      for (const versao of [rec, pretoEBranco(rec, 0.5), pretoEBranco(rec, 0.65), pretoEBranco(rec, 0.35)]) {
+      for (const versao of [rec, pretoEBranco(rec, 0.5), luzCorrigida(rec, pxmm), pretoEBranco(rec, 0.65), pretoEBranco(rec, 0.35)]) {
         const r = decodificarQR(versao.data, versao.width, versao.height);
         if (r) { qr = r; break tentativas; }
       }
@@ -55,7 +56,10 @@ export function lerCartao(img, layout, { decodificarQR } = {}) {
   }
 
   // Bolinhas
-  const medidas = layout.bolinhas.map((b) => ({ ...b, ...medirBolinha(img, H, b.u, b.v, layout.raioBolinha) }));
+  // brilho de cada ponto do cartão; com a correção de luz, o brilho é medido em
+  // relação ao papel daquele lugar, e uma sombra (do celular, da mão) some
+  const brilho = corrigirLuz ? mapaDeLuz(img, H, layout) : (u, v) => pixel(img, H, u, v);
+  const medidas = layout.bolinhas.map((b) => ({ ...b, ...medirBolinha(brilho, H, b.u, b.v, layout.raioBolinha) }));
   const ordenadas = medidas.map((b) => b.nota).sort((a, b) => a - b);
   const base = ordenadas[Math.floor(ordenadas.length / 2)];
   for (const b of medidas) b.rel = b.nota - base;
@@ -122,7 +126,7 @@ function decidirGrupo(lista) {
 }
 
 /** Mede o quanto uma bolinha está escurecida, comparando com o papel em volta. */
-function medirBolinha(img, H, u0, v0, raio) {
+function medirBolinha(brilho, H, u0, v0, raio) {
   const dentro = [];
   const anel = [];
   const passo = 0.2;
@@ -132,8 +136,8 @@ function medirBolinha(img, H, u0, v0, raio) {
   for (let du = -rAnel2; du <= rAnel2; du += passo) {
     for (let dv = -rAnel2; dv <= rAnel2; dv += passo) {
       const d = Math.hypot(du, dv);
-      if (d <= rDentro) dentro.push(pixel(img, H, u0 + du, v0 + dv));
-      else if (d >= rAnel1 && d <= rAnel2) anel.push(pixel(img, H, u0 + du, v0 + dv));
+      if (d <= rDentro) dentro.push(brilho(u0 + du, v0 + dv));
+      else if (d >= rAnel1 && d <= rAnel2) anel.push(brilho(u0 + du, v0 + dv));
     }
   }
   anel.sort((a, b) => a - b);
@@ -152,7 +156,7 @@ function medirBolinha(img, H, u0, v0, raio) {
       const ang = ((Math.atan2(dv, du) * 180) / Math.PI + 360) % 90;
       if (Math.abs(ang - 45) > 20) continue;
       riscoN++;
-      if (pixel(img, H, u0 + du, v0 + dv) < papel * 0.65) riscoEsc++;
+      if (brilho(u0 + du, v0 + dv) < papel * 0.65) riscoEsc++;
     }
   }
   const risco = riscoN ? riscoEsc / riscoN : 0;
@@ -212,6 +216,63 @@ function pretoEBranco(rec, fracao) {
   const data = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
     const v = g[i] < corte ? 0 : 255;
+    data[4 * i] = data[4 * i + 1] = data[4 * i + 2] = v;
+    data[4 * i + 3] = 255;
+  }
+  return { data, width: rec.width, height: rec.height };
+}
+
+/**
+ * Correção de luz. Endireita o cartão numa grade grossa (3 pontos por mm) e
+ * estima o brilho do papel em cada lugar, sem a tinta (ver luz.js). O brilho de
+ * um ponto passa a ser o da foto (com todo o detalhe) dividido pelo papel daquele
+ * lugar: o papel fica com brilho 1 em toda parte, na luz ou na sombra.
+ * Devolve uma função (u, v) em mm → brilho relativo ao papel.
+ */
+function mapaDeLuz(img, H, layout, pxmm = 3, margem = 4) {
+  const w = Math.round((layout.largura + 2 * margem) * pxmm);
+  const h = Math.round((layout.altura + 2 * margem) * pxmm);
+  const g = new Float32Array(w * h);
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const [x, y] = H(-margem + (i + 0.5) / pxmm, -margem + (j + 0.5) / pxmm);
+      g[j * w + i] = cinzaBilinear(img, x, y);
+    }
+  }
+  const papel = estimarPapel(g, w, h, Math.round(3 * pxmm), Math.round(pxmm));
+  return (u, v) => {
+    const x = (u + margem) * pxmm - 0.5;
+    const y = (v + margem) * pxmm - 0.5;
+    const xi = Math.min(w - 2, Math.max(0, Math.floor(x)));
+    const yi = Math.min(h - 2, Math.max(0, Math.floor(y)));
+    const fx = Math.min(1, Math.max(0, x - xi)), fy = Math.min(1, Math.max(0, y - yi));
+    const k = yi * w + xi;
+    const p = (papel[k] * (1 - fx) + papel[k + 1] * fx) * (1 - fy) + (papel[k + w] * (1 - fx) + papel[k + w + 1] * fx) * fy;
+    return pixel(img, H, u, v) / Math.max(1, p);
+  };
+}
+
+/** Brilho (média de vermelho e verde) num ponto da foto, misturando os 4 pixels vizinhos. */
+function cinzaBilinear(img, x, y) {
+  const xc = Math.min(img.width - 1.001, Math.max(0, x - 0.5));
+  const yc = Math.min(img.height - 1.001, Math.max(0, y - 0.5));
+  const x0 = Math.floor(xc), y0 = Math.floor(yc);
+  const fx = xc - x0, fy = yc - y0;
+  const d = img.data, a = (y0 * img.width + x0) * 4, b = a + 4, c = a + img.width * 4, e = c + 4;
+  const p = (i) => (d[i] + d[i + 1]) / 2;
+  return (p(a) * (1 - fx) + p(b) * fx) * (1 - fy) + (p(c) * (1 - fx) + p(e) * fx) * fy;
+}
+
+/** Cópia do recorte do QR Code com a luz corrigida (para QR Code cortado por uma sombra), em preto e branco. */
+function luzCorrigida(rec, pxmm) {
+  const n = rec.width * rec.height;
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = (rec.data[4 * i] + rec.data[4 * i + 1] + rec.data[4 * i + 2]) / 3;
+  // vizinhança de 4 mm: maior que as manchas pretas do QR Code, menor que uma sombra
+  const c = normalizarLuz(g, rec.width, rec.height, Math.round(4 * pxmm), 0);
+  const data = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const v = c[i] < 0.6 ? 0 : 255;
     data[4 * i] = data[4 * i + 1] = data[4 * i + 2] = v;
     data[4 * i + 3] = 255;
   }
