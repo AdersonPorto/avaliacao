@@ -17,6 +17,9 @@ const LADO_LONGE = 960; // de vez em quando, sem cartão à vista, tenta maior (
 const QUADROS_FIRMES = 3; // quadros seguidos quase sem movimento antes de ler
 const MOVIMENTO_MAX = 0.012; // quanto pode mexer entre quadros (fração da diagonal)
 const PXMM_MIN = 4.5; // detalhe mínimo (pixels do vídeo por mm do cartão) para o QR Code ser lido
+const TAM_MIN = 0.42; // o cartão deve ocupar ao menos esta fração da largura da imagem...
+const TAM_SOBE = 0.08; // ...e a exigência sobe a cada leitura que falha (o vídeo pode ter menos
+const TAM_MAX = 0.85; //    detalhe do que a resolução promete), até este limite
 const INTERVALO_MS = 90; // pausa mínima entre um exame e outro
 
 /**
@@ -138,6 +141,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let quadro = 0;
   let semCartao = false;
   let usarLonge = false;
+  let perdidoDesde = null;
   const cont = { falhas: 0, fotos: 0 };
 
   while (aberto) {
@@ -161,10 +165,14 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     usarLonge = lado === LADO_LONGE && !!achado; // achou longe: continua no quadro maior
     const cantos = achado?.pares.map((p) => ({ nome: p.nome, x: p.x / esc, y: p.y / esc })) ?? null;
     const completo = cantos && achado.achados === 6;
-    const pxmm = cantos ? detalhe(cantos, layout) : 0;
-    const pxmmMin = Math.min(PXMM_MIN, (0.6 * Math.max(vw, vh)) / layout.largura); // vídeo pequeno: exige menos
-    if (usarLonge && pxmm >= pxmmMin * 1.2) usarLonge = false; // já está perto: volta ao quadro pequeno
-    diag.textContent = `vídeo ${vw}×${vh} · ${pxmm ? pxmm.toFixed(1) : "–"} px/mm (mín. ${pxmmMin.toFixed(1)}) · ` +
+    if (completo) perdidoDesde = null;
+    // tamanho do cartão na imagem (fração do lado maior) e quanto é preciso
+    const ladoMaior = Math.max(vw, vh);
+    const tam = cantos ? (detalhe(cantos, layout) * layout.largura) / ladoMaior : 0;
+    const tamBase = Math.min(0.6, Math.max(TAM_MIN, (PXMM_MIN * layout.largura) / ladoMaior));
+    const tamMin = Math.min(TAM_MAX, tamBase + TAM_SOBE * falhasSeguidas);
+    if (usarLonge && tam >= tamMin * 1.2) usarLonge = false; // já está perto: volta ao quadro pequeno
+    diag.textContent = `vídeo ${vw}×${vh} · cartão ${Math.round(tam * 100)}% da imagem (mín. ${Math.round(tamMin * 100)}%) · ` +
       `falhas ${cont.falhas} · fotos ${cont.fotos}${camFoto ? "" : " · sem foto"}`;
 
     if (estado === "trocar") {
@@ -180,11 +188,15 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     }
 
     if (!completo) {
-      firmes = 0; anterior = null; falhasSeguidas = 0;
+      firmes = 0; anterior = null;
+      // só esquece as falhas se o cartão sumiu por um tempo (trocou de cartão),
+      // não numa piscada enquanto a pessoa aproxima o celular
+      perdidoDesde ??= performance.now();
+      if (performance.now() - perdidoDesde > 1500) falhasSeguidas = 0;
       dica.textContent = "Mostre o cartão inteiro, com os 6 quadrados pretos aparecendo.";
       voz.orientar(cantos ? "inteiro" : null); // só fala se parte do cartão está à vista
       desenhar(sobre, video, cantos, "parcial");
-    } else if (pxmm < pxmmMin) {
+    } else if (tam < tamMin) {
       firmes = 0; anterior = cantos;
       dica.textContent = "Aproxime o celular do cartão.";
       voz.orientar("perto");
