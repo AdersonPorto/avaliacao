@@ -8,6 +8,7 @@
 import { homografia } from "./geometria.js";
 import { cinzaReduzido, candidatosMarcador, encaixarMarcadores, girar180 } from "./marcadores.js";
 import { normalizarLuz, estimarPapel } from "./luz.js";
+import { alinharBolinhas } from "./alinhar.js";
 
 // Limites de decisão (ajustados com as fotos de teste de 19/12/2026).
 // As notas são medidas em relação à bolinha vazia típica do mesmo cartão
@@ -15,8 +16,9 @@ import { normalizarLuz, estimarPapel } from "./luz.js";
 export const LIMITES = {
   marcada: 0.16, // acima disso: bolinha claramente marcada
   duvida: 0.055, // entre "duvida" e "marcada": marca fraca ou em X, gera aviso
-  risco: 0.05, // traço saindo pelas diagonais: bolinha riscada (rasura)
+  perna: 0.5, // diagonal com traço fino em pelo menos essa fração do caminho: perna do X de rasura
   riscoNota: 0.3, // só se procura rasura em bolinha bem escura
+  traco: 0.03, // parte da bolinha com tinta de caneta: abaixo disso, o destaque é só granulação da foto
   destaque: 0.03, // questão "em branco", mas uma bolinha bem mais escura que as outras: marca fraca demais (aviso)
 };
 
@@ -59,8 +61,13 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
   // Bolinhas
   // brilho de cada ponto do cartão; com a correção de luz, o brilho é medido em
   // relação ao papel daquele lugar, e uma sombra (do celular, da mão) some
-  const brilho = corrigirLuz ? mapaDeLuz(img, H, layout) : (u, v) => pixel(img, H, u, v);
-  const medidas = layout.bolinhas.map((b) => ({ ...b, ...medirBolinha(brilho, H, b.u, b.v, layout.raioBolinha) }));
+  const brilho = corrigirLuz ? brilhoDoCartao(img, H, layout) : (u, v) => pixel(img, H, u, v);
+  // papel ondulado ou amassado: acha onde cada bolinha está de verdade
+  const lugar = alinharBolinhas(brilho, layout);
+  const medidas = layout.bolinhas.map((b, i) => {
+    const { du, dv, incerta = false } = lugar[i];
+    return { ...b, du, dv, incerta, ...medirBolinha(brilho, H, b.u + du, b.v + dv, layout.raioBolinha) };
+  });
   const ordenadas = medidas.map((b) => b.nota).sort((a, b) => a - b);
   const base = ordenadas[Math.floor(ordenadas.length / 2)];
   for (const b of medidas) b.rel = b.nota - base;
@@ -95,7 +102,7 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
       }
       // junta avisos das colunas num só aviso da questão
       const novos = avisos.splice(avisosAntes);
-      const motivos = [...new Set(novos.map((a) => a.motivo))];
+      const motivos = [...new Set(novos.flatMap((a) => a.motivo.split(", ")))];
       if (motivos.length) avisos.push({ questao: linha.questao, motivo: motivos.join(", ") });
     }
   }
@@ -111,7 +118,14 @@ function decidirGrupo(lista) {
   const L = LIMITES;
   const marcadas = lista.filter((b) => b.rel >= L.marcada);
   const fracas = lista.filter((b) => b.rel >= L.duvida && b.rel < L.marcada);
-  const riscadas = marcadas.filter((b) => b.risco >= L.risco && b.nota >= L.riscoNota);
+  for (const b of marcadas) {
+    const p = b.pernas.map((x) => x >= L.perna);
+    const n = p.filter(Boolean).length;
+    b.riscada = n >= 3 && b.lados <= 1;
+    // um risco que atravessa a bolinha, mas sem a cara de um X: vale a marca, com aviso
+    b.talvezRiscada = !b.riscada && ((p[0] && p[2]) || (p[1] && p[3]));
+  }
+  const riscadas = marcadas.filter((b) => b.riscada);
   const motivos = [];
   let escolhidas = marcadas;
   if (riscadas.length) {
@@ -119,6 +133,8 @@ function decidirGrupo(lista) {
     const limpas = marcadas.filter((b) => !riscadas.includes(b));
     escolhidas = limpas; // a bolinha riscada não vale; se sobrar só ela, fica em branco
   }
+  if (lista.some((b) => b.incerta)) motivos.push("posição incerta");
+  if (escolhidas.some((b) => b.talvezRiscada)) motivos.push("possível rasura");
   if (fracas.length) {
     motivos.push("marca fraca");
     if (!escolhidas.length && !riscadas.length) escolhidas = fracas;
@@ -130,7 +146,8 @@ function decidirGrupo(lista) {
     const ord = [...lista].sort((a, b) => b.rel - a.rel);
     if (ord[0].rel - ord[1].rel >= L.destaque) {
       motivos.push("marca fraca");
-      escolhidas = [ord[0]];
+      // sem nenhum traço de caneta (foto escura e granulada), fica em branco, com o aviso
+      escolhidas = ord[0].traco >= L.traco ? [ord[0]] : [];
     }
   }
   return { valor: escolhidas.map((b) => b.valor).join(""), aviso: motivos.length ? motivos.join(", ") : null };
@@ -155,24 +172,37 @@ function medirBolinha(brilho, H, u0, v0, raio) {
   const papel = anel[Math.floor(anel.length * 0.75)] || 1;
   const media = dentro.reduce((s, x) => s + x, 0) / dentro.length;
   const nota = Math.max(0, 1 - media / papel);
+  // parte da bolinha com tinta de caneta (a letra impressa é clara demais para contar)
+  const traco = dentro.filter((x) => x < papel * 0.75).length / dentro.length;
   const escAnel = anel.filter((x) => x < papel * 0.6).length / anel.length;
-  // risco por cima (X de rasura): as pernas do X saem da bolinha pelas diagonais,
-  // onde não há bolinha vizinha por perto
-  let riscoEsc = 0;
-  let riscoN = 0;
-  for (let du = -raio - 2.3; du <= raio + 2.3; du += passo) {
-    for (let dv = -raio - 2.3; dv <= raio + 2.3; dv += passo) {
-      const d = Math.hypot(du, dv);
-      if (d < raio + 0.9 || d > raio + 2.2) continue;
-      const ang = ((Math.atan2(dv, du) * 180) / Math.PI + 360) % 90;
-      if (Math.abs(ang - 45) > 20) continue;
-      riscoN++;
-      if (brilho(u0 + du, v0 + dv) < papel * 0.65) riscoEsc++;
-    }
-  }
-  const risco = riscoN ? riscoEsc / riscoN : 0;
+  const { pernas, lados } = nota >= LIMITES.riscoNota ? procurarX(brilho, u0, v0, raio, papel * 0.7) : { pernas: [0, 0, 0, 0], lados: 0 };
   const [x, y] = H(u0, v0);
-  return { nota, anel: escAnel, risco, papel, x, y };
+  return { nota, traco, anel: escAnel, pernas, lados, papel, x, y };
+}
+
+/**
+ * Procura o X de rasura em volta de uma bolinha pintada. As pernas do X são
+ * traços finos que se afastam da bolinha pelas quatro diagonais, com os lados
+ * (direita, baixo, esquerda, cima) limpos. Pintura que passa da borda suja os
+ * lados; o X da questão vizinha só alcança duas diagonais.
+ * pernas: em cada diagonal, a fração do caminho com um traço fino; lados: quantos estão sujos.
+ */
+function procurarX(brilho, u0, v0, raio, corte) {
+  // mm de tinta num arco à distância d do centro
+  const tinta = (graus, meia, d) => {
+    const c = (graus * Math.PI) / 180;
+    let mm = 0;
+    for (let a = c - meia; a <= c + meia; a += 0.1 / d) if (brilho(u0 + d * Math.cos(a), v0 + d * Math.sin(a)) < corte) mm += 0.1;
+    return mm;
+  };
+  const fracao = (ate, teste) => {
+    let sim = 0, n = 0;
+    for (let d = raio + 0.5; d <= raio + ate; d += 0.2) { n++; if (teste(d)) sim++; }
+    return sim / n;
+  };
+  const pernas = [45, 135, 225, 315].map((g) => fracao(1.71, (d) => { const t = tinta(g, 0.44, d); return t >= 0.15 && t <= 1.1; }));
+  const lados = [0, 90, 180, 270].filter((g) => fracao(1.11, (d) => tinta(g, 0.3, d) >= 0.15) >= 0.5).length;
+  return { pernas, lados };
 }
 
 /** Brilho (média de vermelho e verde, para a caneta azul ficar escura) no ponto do cartão (u, v). */
@@ -240,7 +270,7 @@ function pretoEBranco(rec, fracao) {
  * lugar: o papel fica com brilho 1 em toda parte, na luz ou na sombra.
  * Devolve uma função (u, v) em mm → brilho relativo ao papel.
  */
-function mapaDeLuz(img, H, layout, pxmm = 3, margem = 4) {
+export function brilhoDoCartao(img, H, layout, pxmm = 3, margem = 4) {
   const w = Math.round((layout.largura + 2 * margem) * pxmm);
   const h = Math.round((layout.altura + 2 * margem) * pxmm);
   const g = new Float32Array(w * h);

@@ -58,7 +58,7 @@ for (const f of fotos) {
       let marcada;
       if (b.coluna) marcada = (e || "")[["C", "D", "U"].indexOf(b.coluna)] === b.valor;
       else marcada = (e || "").includes(b.valor);
-      notas.push({ f, q, c: b.coluna || "", v: b.valor, nota: b.nota, anel: b.anel, risco: b.risco, marcada });
+      notas.push({ f, q, c: b.coluna || "", v: b.valor, nota: b.nota, anel: b.anel, risco: Math.min(...b.pernas), marcada });
     }
   }
   if (pastaDesenho) desenhar(raw, r, path.join(pastaDesenho, f));
@@ -77,7 +77,7 @@ if (mostrarNotas) {
   console.log(`Relativo à mediana do cartão: marcadas a partir de ${mr.slice(0, 6).map((x) => x.toFixed(2)).join(" ")}; vazias até ${vr.slice(-6).map((x) => x.toFixed(2)).join(" ")}`);
   console.log("Mediana por foto: " + Object.entries(med).map(([f, m]) => `${f.replace(/\.jpg$/, "")} ${m.toFixed(3)}`).join(", "));
   const an = notas.filter((x) => x.marcada || x.nota > 0.3).sort((a, b) => b.risco - a.risco).slice(0, 10);
-  console.log("Mais risco nas diagonais: " + an.map((x) => `${x.f} q${x.q}${x.c} ${x.v} ${x.marcada ? "" : "(riscada) "}${x.risco.toFixed(2)}`).join("; "));
+  console.log("Mais cara de X (perna mais fraca): " + an.map((x) => `${x.f} q${x.q}${x.c} ${x.v} ${x.marcada ? "" : "(riscada) "}${x.risco.toFixed(2)}`).join("; "));
   const m = notas.filter((x) => x.marcada).map((x) => x.nota).sort((a, b) => a - b);
   const v = notas.filter((x) => !x.marcada).map((x) => x.nota).sort((a, b) => a - b);
   console.log(`Marcadas: menor nota ${m.slice(0, 8).map((x) => x.toFixed(2)).join(" ")}`);
