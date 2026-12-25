@@ -10,7 +10,7 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `ferramentas/gerar-cartoes-teste.js` — gera os cartões de teste da semana 1.
 - `ferramentas/gerar-lote2.js` — gera o lote 2 (30 cartões novos para o ponto de controle da leitura), em `testes/lote2/`.
 - `testes/` — cartões de teste, roteiro de preenchimento e respostas esperadas (só dados fictícios).
-- `src/leitor/` — o leitor: acha os seis quadrados pretos, endireita a foto, mede cada bolinha e lê o QR Code.
+- `src/leitor/` — o leitor: acha os seis quadrados pretos, endireita a foto, acha cada bolinha impressa (mesmo com o papel ondulado ou amassado, `alinhar.js`), mede cada uma e lê o QR Code.
 - `web/` — página do leitor: fotos escolhidas (semana 2) e câmera ao vivo com captura automática (semana 3, `web/camera.js`).
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
 
@@ -35,6 +35,15 @@ Opções: `--notas` mostra as medidas das bolinhas; `--girar` testa as fotos de 
 Outros testes: `node ferramentas/testar-deteccao.js` (busca rápida dos quadrados, a da câmera ao vivo) e
 `node ferramentas/testar-resolucao.js 1280` (leitura com as fotos reduzidas ao tamanho de um quadro de vídeo) e
 `node ferramentas/testar-sombra.js 0.45 3` (sombras artificiais: escurecimento e largura da borda da sombra em mm).
+
+Nas fotos do lote 2 (também fora do Git):
+
+```
+node ferramentas/testar-lote2.js pasta-das-fotos
+```
+
+Opções: `--lado 1280` reduz as fotos ao tamanho de um quadro de vídeo; `--detalhe` mostra os avisos; números no
+final escolhem os cartões.
 
 ## Usar no celular
 

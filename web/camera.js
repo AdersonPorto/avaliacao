@@ -158,6 +158,8 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let quadro = 0;
   let semCartao = false;
   let usarLonge = false;
+  let faltouQuadrado = false; // cartão à vista, mas sem os seis quadrados no quadro pequeno
+  let precisaMaior = false; // os seis só apareceram no quadro maior: fica nele até trocar de cartão
   let perdidoDesde = null;
   const cont = { falhas: 0, fotos: 0 };
 
@@ -170,15 +172,18 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
 
     // quadro pequeno, só para achar os quadrados pretos. Se o cartão não aparece,
     // a cada 3 exames tenta um quadro maior: o cartão pode estar longe demais
-    // para o quadro pequeno, e aí a orientação certa é "mais perto"
+    // para o quadro pequeno, e aí a orientação certa é "mais perto". Faz o mesmo
+    // quando falta um quadrado: no quadro pequeno, um deles pode perder a forma
     quadro++;
-    const lado = usarLonge || (semCartao && quadro % 3 === 0) ? LADO_LONGE : LADO_RAPIDO;
+    const lado = usarLonge || precisaMaior || ((semCartao || faltouQuadrado) && quadro % 3 === 0) ? LADO_LONGE : LADO_RAPIDO;
     const esc = Math.min(1, lado / Math.max(vw, vh));
     pequeno.width = Math.round(vw * esc);
     pequeno.height = Math.round(vh * esc);
     ctxP.drawImage(video, 0, 0, pequeno.width, pequeno.height);
     const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, lado);
     semCartao = !achado;
+    if (lado === LADO_LONGE) precisaMaior = achado?.achados === 6 && (precisaMaior || faltouQuadrado);
+    faltouQuadrado = !!achado && achado.achados < 6;
     usarLonge = lado === LADO_LONGE && !!achado; // achou longe: continua no quadro maior
     const cantos = achado?.pares.map((p) => ({ nome: p.nome, x: p.x / esc, y: p.y / esc })) ?? null;
     const completo = cantos && achado.achados === 6;

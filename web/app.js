@@ -137,7 +137,7 @@ function desenharCartao(img, r) {
     }
     const forte = b.rel >= LIMITES.marcada;
     const fraca = b.rel >= LIMITES.duvida && !forte;
-    const riscada = forte && b.risco >= LIMITES.risco && b.nota >= LIMITES.riscoNota;
+    const riscada = forte && (b.riscada || b.talvezRiscada);
     // o que o leitor decidiu para esta bolinha
     const resp = b.questao === "versao" ? r.versao : r.respostas[b.questao] || "";
     const lida = b.coluna
@@ -149,7 +149,7 @@ function desenharCartao(img, r) {
     else if (forte) cor = "#1f9d48";
     if (!cor) continue;
     ctx.beginPath();
-    ctx.arc((b.u + m) * pxmm, (b.v + m) * pxmm, (layout.raioBolinha + 0.7) * pxmm, 0, 2 * Math.PI);
+    ctx.arc((b.u + b.du + m) * pxmm, (b.v + b.dv + m) * pxmm, (layout.raioBolinha + 0.7) * pxmm, 0, 2 * Math.PI);
     ctx.lineWidth = 3;
     ctx.strokeStyle = cor;
     ctx.stroke();
