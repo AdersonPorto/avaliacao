@@ -57,7 +57,7 @@ let numeroCamera = 0;
 const lidosNaCamera = new Set(); // vale enquanto a página estiver aberta
 function aoLerDaCamera(img, r, ms) {
   numeroCamera++;
-  return mostrarLeitura(img, r, ms, `Câmera, cartão ${numeroCamera}`);
+  return mostrarLeitura(img, r, ms, `Câmera, ${numeroCamera}ª leitura`);
 }
 
 /** Mostra uma leitura na lista e devolve o selo ({ texto, classe }). */
@@ -78,6 +78,8 @@ function mostrarLeitura(img, r, ms, titulo) {
   // compara com as respostas esperadas do cartão de teste (pelo ID do QR Code)
   const aluno = r.qr?.split("|")[2];
   const esp = esperadas.cartoes.find((c) => c.aluno === aluno);
+  // o título é o número impresso no cartão; a ordem da leitura (ou o nome da foto) vai embaixo
+  const nomeCartao = esp ? (esp.cartao > 100 ? `Cartão ${esp.cartao - 100}` : `Cartão ${esp.cartao} (lote 1)`) : aluno ? `Cartão do ID ${aluno}` : titulo;
   const comAviso = new Set(r.avisos.map((a) => String(a.questao)));
   const divergencias = [];
   if (esp) {
@@ -102,9 +104,9 @@ function mostrarLeitura(img, r, ms, titulo) {
   const cartao = desenharCartao(img, r);
 
   bloco.innerHTML = `
-    <div class="topo"><h2>${esc(titulo)}</h2><span class="selo ${selo[0]}">${selo[1]}</span></div>
+    <div class="topo"><h2>${esc(nomeCartao)}</h2><span class="selo ${selo[0]}">${selo[1]}</span></div>
     <canvas class="nome"></canvas>
-    <p class="dados">QR Code: <b>${esc(r.qr ?? "não lido")}</b> · Tipo de prova: <b>${esc(r.versao || "em branco")}</b> · ${ms} ms
+    <p class="dados">${nomeCartao === titulo ? "" : `${esc(titulo)} · `}QR Code: <b>${esc(r.qr ?? "não lido")}</b> · Tipo de prova: <b>${esc(r.versao || "em branco")}</b> · ${ms} ms
       ${esp ? ` · ${esc(esp.cenario)}` : ""}</p>
     ${r.avisos.length ? `<p class="dados">Avisos de leitura incerta: ${r.avisos.map((a) => `<b>${esc(rotulo(a.questao))}</b> (${esc(a.motivo)})`).join(", ")}</p>` : ""}
     ${divergencias.length ? `<ul class="lista">${divergencias.map((d) => `<li class="${d.avisado ? "aviso" : "erro"}">${esc(rotulo(d.rot))}: leu "${esc(d.lido)}", o esperado era "${esc(d.certo)}"${d.avisado ? " (com aviso)" : " — sem aviso"}</li>`).join("")}</ul>` : ""}

@@ -5,12 +5,14 @@
 // leitor mediria a bolinha errada. Aqui os círculos impressos servem de guia:
 //   1. cada bloco de questões é procurado inteiro (posição, escala e inclinação);
 //      com o bloco todo, não dá para confundir uma linha com a vizinha;
+//      e os blocos são escolhidos em conjunto, porque o papel não dá saltos;
 //   2. depois cada bolinha é ajustada de leve, junto com as que estão perto dela;
 //   3. blocos pequenos (tipo de prova) partem do deslocamento dos vizinhos.
 
 const PASSO = 0.3; // mm entre os pontos do mapa de círculos
 const ALCANCE = 7; // mm: maior deslocamento procurado
 const PESO_DESVIO = 0.004; // por mm: entre dois encaixes parecidos, vale o mais perto do previsto
+const PESO_SALTO = 0.02; // por mm de salto entre blocos vizinhos
 const FOLGA = 0.012; // se outro encaixe chega a menos disso do melhor, a posição é incerta
 
 const CIRCULO = 0.04; // nota mínima de um círculo impresso no mapa (bem encaixado: 0,07 ou mais; fora: perto de 0)
@@ -31,8 +33,10 @@ export function alinharBolinhas(brilho, layout) {
   const res = layout.bolinhas.map(() => null);
   const blocos = separarBlocos(layout);
 
-  for (const bloco of blocos.filter((b) => b.length >= 8)) {
-    const { mover, incerta } = encaixarBloco(bloco, layout, mapa);
+  const grandes = blocos.filter((b) => b.length >= 8);
+  const encaixes = combinarBlocos(grandes, grandes.map((b) => encaixesPossiveis(b, layout, mapa)));
+  for (const [k, bloco] of grandes.entries()) {
+    const { mover, incerta } = encaixes[k];
     for (const b of bloco) res[b.i] = mover(b);
     ajustarDePerto(bloco, res, mapa);
     const duvida = incerta || !sobreCirculos(bloco, (b) => res[b.i], mapa);
@@ -56,23 +60,61 @@ export function alinharBolinhas(brilho, layout) {
  * Um salto entre elas indica bolinha confundida com a vizinha: posição incerta.
  */
 function conferirVizinhos(blocos, res) {
-  const salto = (a, b) => {
-    const d = Math.hypot(a.u - b.u, a.v - b.v);
-    return Math.hypot(res[a.i].du - res[b.i].du, res[a.i].dv - res[b.i].dv) > 1.2 + 0.07 * d;
-  };
+  const salto = (a, b) => tamanhoDoSalto(a, res[a.i], b, res[b.i]) > 0;
   blocos.forEach((bloco, k) => {
     for (const a of bloco)
       for (const b of bloco)
         if (a.i < b.i && Math.hypot(a.u - b.u, a.v - b.v) < 7 && salto(a, b)) res[a.i].incerta = res[b.i].incerta = true;
     for (const outro of blocos.slice(k + 1)) {
-      let par = null;
-      for (const a of bloco)
-        for (const b of outro) {
-          const d = Math.hypot(a.u - b.u, a.v - b.v);
-          if (d < 35 && (!par || d < par.d)) par = { a, b, d };
-        }
+      const par = maisProximas(bloco, outro);
       if (par && salto(par.a, par.b)) for (const b of [...bloco, ...outro]) res[b.i].incerta = true;
     }
+  });
+}
+
+/** Quantos mm a diferença de deslocamento entre duas bolinhas passa do que o papel permite. */
+function tamanhoDoSalto(a, da, b, db) {
+  const d = Math.hypot(a.u - b.u, a.v - b.v);
+  return Math.max(0, Math.hypot(da.du - db.du, da.dv - db.dv) - 1.2 - 0.07 * d);
+}
+
+/** As duas bolinhas mais próximas entre dois blocos vizinhos (null se os blocos estão longe). */
+function maisProximas(bloco, outro) {
+  let par = null;
+  for (const a of bloco)
+    for (const b of outro) {
+      const d = Math.hypot(a.u - b.u, a.v - b.v);
+      if (d < 35 && (!par || d < par.d)) par = { a, b, d };
+    }
+  return par;
+}
+
+/**
+ * Escolhe um encaixe para cada bloco, todos juntos: soma as notas e desconta os
+ * saltos entre blocos vizinhos. Um bloco encaixado uma linha fora do lugar pode
+ * até ter boa nota sozinho, mas não combina com os vizinhos.
+ */
+function combinarBlocos(blocos, opcoes) {
+  const pares = [];
+  blocos.forEach((x, i) => blocos.forEach((y, j) => {
+    const par = i < j && maisProximas(x, y);
+    if (par) pares.push({ i, j, ...par });
+  }));
+  const todas = [];
+  const montar = (escolha, soma) => {
+    const k = escolha.length;
+    if (k === blocos.length) { todas.push({ escolha, n: soma }); return; }
+    for (const o of opcoes[k]) {
+      let n = soma + o.n;
+      for (const p of pares) if (p.j === k) n -= PESO_SALTO * tamanhoDoSalto(p.a, escolha[p.i].mover(p.a), p.b, o.mover(p.b));
+      montar([...escolha, o], n);
+    }
+  };
+  montar([], 0);
+  const melhor = todas.reduce((a, b) => (b.n > a.n ? b : a));
+  return melhor.escolha.map((o, k) => {
+    const outro = Math.max(...todas.filter((t) => t.escolha[k] !== o).map((t) => t.n));
+    return { mover: o.mover, incerta: melhor.n - outro < FOLGA };
   });
 }
 
@@ -147,6 +189,8 @@ function vazios(bloco, layout, [pu, pv]) {
       const u = b.u + i * pu, v = b.v + j * pv;
       if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
       if (layout.bolinhas.some((x) => Math.hypot(x.u - u, x.v - v) < 4.5)) continue;
+      // a etiqueta preta "Tipo B" também parece um círculo
+      if (layout.linhas.some((l) => l.tipo === "numero" && Math.abs(l.v - v) < 4.5 && u > l.u - 4 && u < l.u + 18)) continue;
       lugares.set(`${u.toFixed(1)},${v.toFixed(1)}`, { u, v });
     }
   return [...lugares.values()];
@@ -161,8 +205,11 @@ function passosDoBloco(bloco) {
   return [menorPasso("u"), menorPasso("v")];
 }
 
-/** Procura o bloco inteiro: deslocamento, escala na vertical e na horizontal, e inclinações. */
-function encaixarBloco(bloco, layout, mapa) {
+/**
+ * Encaixes possíveis do bloco inteiro (deslocamento, escala na vertical e na
+ * horizontal, e inclinações), do melhor para o pior: { mover, n }.
+ */
+function encaixesPossiveis(bloco, layout, mapa) {
   const passo = passosDoBloco(bloco);
   const semCirculo = vazios(bloco, layout, passo);
   const c = centro(bloco);
@@ -212,13 +259,17 @@ function encaixarBloco(bloco, layout, mapa) {
       if (Number.isFinite(du) && Number.isFinite(dv)) achados.push(subir([p[0] + du, p[1] + dv, ...p.slice(2)]));
     }
     const melhor = maior();
-    return { melhor, folga: melhor.n - Math.max(...achados.filter((a) => longe(a, melhor)).map((a) => a.n)) };
+    return { melhor, achados, folga: melhor.n - Math.max(...achados.filter((a) => longe(a, melhor)).map((a) => a.n)) };
+  };
+  // guarda só encaixes bem diferentes entre si
+  const separar = (achados) => {
+    const lista = [];
+    for (const a of [...achados].sort((x, y) => y.n - x.n)) if (lista.length < 6 && lista.every((x) => longe(a, x))) lista.push(a);
+    return lista.map(({ p, n }) => ({ n, mover: (b) => mover(p, b) }));
   };
   // papel quase plano (o comum): começa do lugar previsto e confere as linhas vizinhas
   const plano = escolher([subir([0, 0, 0, 0, 0, 0])]);
-  if (plano.folga > 1.5 * FOLGA && sobreCirculos(bloco, (b) => mover(plano.melhor.p, b), mapa)) {
-    return { mover: (b) => mover(plano.melhor.p, b), incerta: false };
-  }
+  if (plano.folga > 1.5 * FOLGA && sobreCirculos(bloco, (b) => mover(plano.melhor.p, b), mapa)) return separar(plano.achados);
   // papel deformado: procura em toda a volta
   const inicios = [];
   for (let du = -ALCANCE; du <= ALCANCE; du += 0.7)
@@ -228,8 +279,7 @@ function encaixarBloco(bloco, layout, mapa) {
         inicios.push({ p, n: nota(p) });
       }
   inicios.sort((a, b) => b.n - a.n);
-  const { melhor, folga } = escolher([plano.melhor, ...inicios.slice(0, 8).map((x) => subir(x.p))]);
-  return { mover: (b) => mover(melhor.p, b), incerta: folga < FOLGA };
+  return separar(escolher([...plano.achados, ...inicios.slice(0, 8).map((x) => subir(x.p))]).achados);
 }
 
 /** Pequeno deslocamento (até "alcance" mm) que melhor encaixa as bolinhas dadas, a partir de base(b). */
