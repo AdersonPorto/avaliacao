@@ -71,6 +71,11 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
   const ordenadas = medidas.map((b) => b.nota).sort((a, b) => a - b);
   const base = ordenadas[Math.floor(ordenadas.length / 2)];
   for (const b of medidas) b.rel = b.nota - base;
+  // numa foto escura e granulada, até a bolinha vazia tem pontos escuros: só conta
+  // como traço de caneta o que passa bem do comum nas vazias deste cartão
+  const granulacao = medidas.filter((b) => b.rel < LIMITES.destaque).map((b) => b.traco).sort((a, b) => a - b);
+  const tracoMinimo = Math.max(LIMITES.traco, 1.3 * (granulacao[Math.floor(granulacao.length * 0.95)] ?? 0));
+  for (const b of medidas) b.temTraco = b.traco >= tracoMinimo;
   const grupos = new Map();
   for (const b of medidas) {
     const chave = b.coluna ? `${b.questao}|${b.coluna}` : String(b.questao);
@@ -137,7 +142,7 @@ function decidirGrupo(lista) {
   if (escolhidas.some((b) => b.talvezRiscada)) motivos.push("possível rasura");
   if (fracas.length) {
     motivos.push("marca fraca");
-    if (!escolhidas.length && !riscadas.length) escolhidas = fracas;
+    if (!escolhidas.length && !riscadas.length) escolhidas = fracas.filter((b) => b.temTraco);
   }
   // Rede de segurança: nada passou dos limites, mas uma bolinha se destaca das
   // outras da mesma questão (X bem fino, foto escura ou borrada). Numa questão
@@ -147,7 +152,14 @@ function decidirGrupo(lista) {
     if (ord[0].rel - ord[1].rel >= L.destaque) {
       motivos.push("marca fraca");
       // sem nenhum traço de caneta (foto escura e granulada), fica em branco, com o aviso
-      escolhidas = ord[0].traco >= L.traco ? [ord[0]] : [];
+      escolhidas = ord[0].temTraco ? [ord[0]] : [];
+    } else {
+      // traço fino no escuro: quase não escurece a bolinha, mas deixa mais tinta que nas outras
+      const t = [...lista].sort((a, b) => b.traco - a.traco);
+      if (t[0].temTraco && t[0].traco >= 2 * L.traco && t[0].traco >= 2.5 * t[1].traco) {
+        motivos.push("marca fraca");
+        escolhidas = [t[0]];
+      }
     }
   }
   return { valor: escolhidas.map((b) => b.valor).join(""), aviso: motivos.length ? motivos.join(", ") : null };
