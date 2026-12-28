@@ -62,14 +62,22 @@ function mediaLocal(g, w, h, r) {
   return m;
 }
 
-/** Lista as manchas escuras com forma de quadrado (candidatas a marcador). */
-export function candidatosMarcador(red, { areaMin = 40 } = {}) {
+// Quanto a mancha precisa ser mais escura que o papel. Numa cópia muito clara os
+// quadrados saem cinza, e só com os limites de "clara" eles aparecem.
+const CONTRASTE = {
+  normal: { escuro: 0.72, anel: 1.4 },
+  clara: { escuro: 0.88, anel: 1.13 },
+};
+
+/** Lista as manchas escuras com forma de quadrado (candidatas a marcador). clara: procura também quadrados cinza. */
+export function candidatosMarcador(red, { areaMin = 40, clara = false } = {}) {
+  const limite = clara ? CONTRASTE.clara : CONTRASTE.normal;
   const { w, h } = red;
   const r = Math.max(8, Math.round(Math.max(w, h) / 25));
   // brilho relativo ao papel do lugar (tira sombras); escuro = bem abaixo do papel
   const g = normalizarLuz(red.g, w, h, r, 0);
   const escuro = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) escuro[i] = g[i] < 0.72 ? 1 : 0;
+  for (let i = 0; i < w * h; i++) escuro[i] = g[i] < limite.escuro ? 1 : 0;
 
   const visto = new Uint8Array(w * h);
   const pilha = new Int32Array(w * h);
@@ -139,7 +147,7 @@ export function candidatosMarcador(red, { areaMin = 40 } = {}) {
     }
     if (!na) continue;
     const contraste = sa / na / (sg / n);
-    if (contraste < 1.4 || escAnel / na > 0.2) continue;
+    if (contraste < limite.anel || escAnel / na > 0.2) continue;
     candidatos.push({ x: cx, y: cy, area: n, contraste, pontas, alongamento });
   }
   // maiores primeiro: os quadrados (6 mm) são bem maiores que as bolinhas pintadas (4,2 mm)
@@ -252,12 +260,13 @@ export function girar180(pares, layout) {
  * bolinhas. Serve para saber, várias vezes por segundo, se o cartão inteiro está
  * à vista e parado. Devolve { pares, achados } em coordenadas da imagem dada
  * (achados = quantos dos seis quadrados apareceram), ou null.
+ * clara: procura um cartão de impressão muito clara.
  */
-export function acharCartao(img, layout, lado = 640) {
+export function acharCartao(img, layout, lado = 640, clara = false) {
   const red = cinzaReduzido(img, lado);
   // aceita manchas menores: com o cartão longe, os quadrados ficam pequenos no
   // quadro reduzido, e é justamente aí que é preciso dizer "mais perto"
-  const encaixe = encaixarMarcadores(candidatosMarcador(red, { areaMin: 12 }), layout);
+  const encaixe = encaixarMarcadores(candidatosMarcador(red, { areaMin: 12, clara }), layout);
   if (!encaixe) return null;
   const pares = encaixe.pares.map((p) => ({ nome: p.nome, u: p.u, v: p.v, x: p.x / red.escala, y: p.y / red.escala }));
   return { pares, achados: pares.length };
