@@ -2,6 +2,10 @@
 import { lerCartao, recortar, LIMITES } from "../src/leitor/ler-cartao.js";
 import { abrirCamera } from "./camera.js";
 
+// aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
+const VERSAO = "28/12/2026, 2";
+document.getElementById("versao").textContent = VERSAO;
+
 const layout = await (await fetch("../testes/layout_T001.json")).json();
 const esperadas = await (await fetch("../testes/respostas_esperadas.json")).json();
 const real = await (await fetch("../testes/preenchimento_real.json")).json();
