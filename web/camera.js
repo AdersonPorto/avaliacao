@@ -153,6 +153,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let anterior = null;
   let firmes = 0;
   let perdidos = 0;
+  let semSeis = 0; // exames seguidos sem os seis quadrados
   let posLida = null;
   let falhasSeguidas = 0;
   let quadro = 0;
@@ -160,6 +161,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   let usarLonge = false;
   let faltouQuadrado = false; // cartão à vista, mas sem os seis quadrados no quadro pequeno
   let precisaMaior = false; // os seis só apareceram no quadro maior: fica nele até trocar de cartão
+  let buscaClara = false; // procura um cartão de cópia muito clara, com os quadrados cinza
   let perdidoDesde = null;
   const cont = { falhas: 0, fotos: 0 };
 
@@ -180,7 +182,10 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
     pequeno.width = Math.round(vw * esc);
     pequeno.height = Math.round(vh * esc);
     ctxP.drawImage(video, 0, 0, pequeno.width, pequeno.height);
-    const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, lado);
+    const achado = acharCartao(ctxP.getImageData(0, 0, pequeno.width, pequeno.height), layout, lado, buscaClara);
+    // enquanto os seis quadrados não aparecem, alterna entre impressão comum e clara
+    if (achado?.achados === 6) semSeis = 0;
+    else if (++semSeis % 4 === 0) buscaClara = !buscaClara;
     semCartao = !achado;
     if (lado === LADO_LONGE) precisaMaior = achado?.achados === 6 && (precisaMaior || faltouQuadrado);
     faltouQuadrado = !!achado && achado.achados < 6;

@@ -7,7 +7,7 @@
 
 import { homografia } from "./geometria.js";
 import { cinzaReduzido, candidatosMarcador, encaixarMarcadores, girar180 } from "./marcadores.js";
-import { normalizarLuz, estimarPapel } from "./luz.js";
+import { normalizarLuz, estimarPapel, suavizar } from "./luz.js";
 import { alinharBolinhas } from "./alinhar.js";
 
 // Limites de decisão (ajustados com as fotos de teste de 19/12/2026).
@@ -22,11 +22,21 @@ export const LIMITES = {
   destaque: 0.03, // questão "em branco", mas uma bolinha bem mais escura que as outras: marca fraca demais (aviso)
 };
 
+// brilho dos quadrados pretos em relação ao papel
+const TINTA_COMUM = 0.45; // numa impressão comum
+const TINTA_CLARA = 0.6; // acima disso, é uma cópia muito clara
+
 /** Lê uma foto. Devolve { ok, erro?, qr, versao, respostas, avisos, bolinhas, H }. */
 export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {}) {
   const red = cinzaReduzido(img, 1000);
-  const candidatos = candidatosMarcador(red);
-  const encaixe = encaixarMarcadores(candidatos, layout);
+  let candidatos = candidatosMarcador(red);
+  let encaixe = encaixarMarcadores(candidatos, layout);
+  const clara = !encaixe;
+  if (clara) {
+    // cópia muito clara: os quadrados "pretos" saíram cinza
+    candidatos = candidatosMarcador(red, { clara: true });
+    encaixe = encaixarMarcadores(candidatos, layout);
+  }
   if (!encaixe) {
     return { ok: false, erro: "Não encontrei os quadrados pretos do cartão.", candidatos };
   }
@@ -38,7 +48,7 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
   // 0° ou 180°? A área do QR Code é a mais escura das duas possibilidades.
   const Hgirado = homografia(girar180(pares, layout));
   const q = layout.qr;
-  const escQR = (T) => fracaoEscura(img, T, q.u, q.v, q.tamanho, q.tamanho);
+  const escQR = (T) => fracaoEscura(img, T, q.u, q.v, q.tamanho, q.tamanho, clara ? 0.85 : 0.55);
   if (Hgirado && escQR(Hgirado) > escQR(H)) {
     pares = girar180(pares, layout);
     H = Hgirado;
@@ -51,7 +61,10 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
     // (ajuda quando a imagem está um pouco borrada ou com pouco contraste)
     tentativas: for (const pxmm of [10, 7, 14]) {
       const rec = recortar(img, H, q.u - 2, q.v - 2, q.tamanho + 4, q.tamanho + 4, pxmm);
-      for (const versao of [rec, pretoEBranco(rec, 0.5), luzCorrigida(rec, pxmm), pretoEBranco(rec, 0.65), pretoEBranco(rec, 0.35)]) {
+      const versoes = [rec, pretoEBranco(rec, 0.5), luzCorrigida(rec, pxmm), pretoEBranco(rec, 0.65), pretoEBranco(rec, 0.35)];
+      // a tinta da cópia clara sai em pontinhos: junta os pontos antes de separar tinta e papel
+      if (clara) versoes.push(pretoEBranco(borrar(rec, Math.round(pxmm * 0.2)), 0.5));
+      for (const versao of versoes) {
         const r = decodificarQR(versao.data, versao.width, versao.height);
         if (r) { qr = r; break tentativas; }
       }
@@ -61,7 +74,7 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
   // Bolinhas
   // brilho de cada ponto do cartão; com a correção de luz, o brilho é medido em
   // relação ao papel daquele lugar, e uma sombra (do celular, da mão) some
-  const brilho = corrigirLuz ? brilhoDoCartao(img, H, layout) : (u, v) => pixel(img, H, u, v);
+  const brilho = corrigirLuz ? reforcarImpressao(brilhoDoCartao(img, H, layout), layout) : (u, v) => pixel(img, H, u, v);
   // papel ondulado ou amassado: acha onde cada bolinha está de verdade
   const lugar = alinharBolinhas(brilho, layout);
   const medidas = layout.bolinhas.map((b, i) => {
@@ -226,11 +239,29 @@ function pixel(img, H, u, v) {
   return (img.data[i] + img.data[i + 1]) / 2;
 }
 
-function fracaoEscura(img, H, u, v, lu, lv) {
+/**
+ * Cópia muito clara: a tinta toda desbotou por igual, e os seis quadrados pretos
+ * mostram quanto. Escurece a imagem na mesma proporção, até os quadrados voltarem
+ * ao preto de uma impressão comum. Assim os limites de decisão continuam valendo.
+ */
+function reforcarImpressao(brilho, layout) {
+  const tintas = [];
+  for (const u of [0, layout.largura]) {
+    for (const v of [0, layout.altura / 2, layout.altura]) {
+      for (let a = -1.5; a <= 1.5; a += 0.5) for (let b = -1.5; b <= 1.5; b += 0.5) tintas.push(brilho(u + a, v + b));
+    }
+  }
+  const tinta = tintas.sort((a, b) => a - b)[Math.floor(tintas.length / 2)];
+  if (tinta <= TINTA_CLARA || tinta >= 0.95) return brilho;
+  const ganho = (1 - TINTA_COMUM) / (1 - tinta);
+  return (u, v) => Math.max(0, 1 - (1 - brilho(u, v)) * ganho);
+}
+
+function fracaoEscura(img, H, u, v, lu, lv, corte) {
   const vals = [];
   for (let a = u; a <= u + lu; a += 0.5) for (let b = v; b <= v + lv; b += 0.5) vals.push(pixel(img, H, a, b));
   const claro = [...vals].sort((a, b) => a - b)[Math.floor(vals.length * 0.9)] || 1;
-  return vals.filter((x) => x < claro * 0.55).length / vals.length;
+  return vals.filter((x) => x < claro * corte).length / vals.length;
 }
 
 /** Recorta uma região do cartão (em mm) já endireitada, como imagem RGBA. */
@@ -256,6 +287,20 @@ export function recortar(img, H, u, v, lu, lv, pxmm) {
     }
   }
   return { data, width, height };
+}
+
+/** Cópia em tons de cinza, com cada ponto trocado pela média dos vizinhos até r pixels. */
+function borrar(rec, r) {
+  const n = rec.width * rec.height;
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) g[i] = (rec.data[4 * i] + rec.data[4 * i + 1] + rec.data[4 * i + 2]) / 3;
+  const m = suavizar(g, rec.width, rec.height, r);
+  const data = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    data[4 * i] = data[4 * i + 1] = data[4 * i + 2] = m[i];
+    data[4 * i + 3] = 255;
+  }
+  return { data, width: rec.width, height: rec.height };
 }
 
 /** Cópia em preto e branco puro. O corte fica entre a tinta e o papel da própria imagem (fracao 0,5 = no meio). */
