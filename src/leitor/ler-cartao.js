@@ -45,10 +45,14 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
   let pares = paraFoto(encaixe.pares);
   let H = homografia(pares);
 
-  // 0° ou 180°? A área do QR Code é a mais escura das duas possibilidades.
+  // 0° ou 180°? A área do QR Code é a mais escura das duas possibilidades. Escuro é
+  // o que passa do meio do caminho entre o papel e a tinta dos quadrados pretos, que
+  // numa cópia clara é cinza.
+  const contrastes = encaixe.pares.map((p) => p.c.contraste).sort((a, b) => a - b);
+  const corteTinta = (1 + 1 / contrastes[Math.floor(contrastes.length / 2)]) / 2;
   const Hgirado = homografia(girar180(pares, layout));
   const q = layout.qr;
-  const escQR = (T) => fracaoEscura(img, T, q.u, q.v, q.tamanho, q.tamanho, clara ? 0.85 : 0.55);
+  const escQR = (T) => fracaoEscura(img, T, q.u, q.v, q.tamanho, q.tamanho, corteTinta);
   if (Hgirado && escQR(Hgirado) > escQR(H)) {
     pares = girar180(pares, layout);
     H = Hgirado;
