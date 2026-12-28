@@ -12,6 +12,10 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `testes/` — cartões de teste, roteiro de preenchimento e respostas esperadas (só dados fictícios).
 - `src/leitor/` — o leitor: acha os seis quadrados pretos, endireita a foto, acha cada bolinha impressa (mesmo com o papel ondulado ou amassado, `alinhar.js`), mede cada uma e lê o QR Code.
 - `web/` — página do leitor: fotos escolhidas (semana 2) e câmera ao vivo com captura automática (semana 3, `web/camera.js`).
+- `web/guardar.js` — guarda as leituras no próprio aparelho (IndexedDB), com a imagem do cartão endireitado para a revisão
+  das dúvidas. Recarregar ou fechar a página não apaga; "Apagar esta leitura", "Apagar todas" ou limpar os dados do site
+  no navegador apagam. Cada navegador tem a sua lista. No iPhone, o Safari pode apagar tudo após 7 dias sem uso do site.
+  Ainda não há criptografia: só dados fictícios.
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
 
 ## Gerar os cartões de teste

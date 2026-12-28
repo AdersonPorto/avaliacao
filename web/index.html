@@ -52,6 +52,10 @@
   .selo.erro { color: var(--erro); border: 1.5px solid var(--erro); }
   .nome { display: block; max-width: 100%; height: auto; margin: 10px 0 4px; border-radius: 6px; border: 1px solid var(--borda); }
   .dados { color: var(--suave); font-size: .92rem; margin: 6px 0; }
+  .dados.erro { color: var(--erro); font-weight: 600; }
+  .apagar { background: transparent; color: var(--erro); border: 1px solid var(--borda); border-radius: 8px; padding: 8px 14px; margin-top: 10px; font: inherit; font-size: .9rem; cursor: pointer; }
+  .escolher .apagar { margin-top: 0; }
+  #alerta { color: var(--erro); border: 1.5px solid var(--erro); border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; }
   .dados b { color: var(--texto); }
   canvas.cartao { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--borda); margin-top: 8px; background: #fff; }
   ul.lista { margin: 8px 0 0; padding-left: 20px; }
@@ -68,16 +72,18 @@
 <body>
 <header>
   <h1>Leitor de cartões — protótipo</h1>
-  <p>Abra a câmera e mostre os cartões um por um, ou escolha fotos. A leitura acontece neste aparelho: nenhuma imagem sai daqui.</p>
+  <p>Abra a câmera e mostre os cartões um por um, ou escolha fotos. A leitura acontece neste aparelho: nenhuma imagem sai daqui. As leituras ficam guardadas no aparelho até você apagar.</p>
   <p>Versão <span id="versao"></span></p>
 </header>
 <main>
   <div class="escolher">
-    <button id="abrir-camera" class="botao" type="button">Abrir câmera</button>
-    <label class="botao secundario">Escolher fotos<input id="fotos" type="file" accept="image/*" multiple></label>
+    <button id="abrir-camera" class="botao" type="button" disabled>Abrir câmera</button>
+    <label class="botao secundario">Escolher fotos<input id="fotos" type="file" accept="image/*" multiple disabled></label>
     <input id="fotos-simuladas" type="file" accept="image/*" multiple hidden>
-    <span id="resumo">Nenhuma foto lida ainda.</span>
+    <span id="resumo">Abrindo as leituras guardadas…</span>
+    <button id="apagar-todas" class="apagar" type="button" hidden>Apagar todas</button>
   </div>
+  <p id="alerta" role="alert" hidden></p>
   <div id="leituras"></div>
 </main>
 <script src="vendor/jsQR.js"></script>
@@ -85,7 +91,7 @@
   // O navegador guarda os arquivos por alguns minutos e, logo depois de uma
   // publicação, abriria o leitor antigo. Aqui cada arquivo é conferido com o site
   // antes de abrir (só baixa de novo o que mudou). Sem internet, segue com o guardado.
-  const arquivos = ["app.js", "camera.js", ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
+  const arquivos = ["app.js", "camera.js", "guardar.js", ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
   await Promise.all(arquivos.map((a) => fetch(a, { cache: "no-cache" }).then((r) => r.arrayBuffer()).catch(() => {})));
   await import("./app.js");
 </script>

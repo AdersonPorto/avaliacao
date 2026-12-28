@@ -24,13 +24,12 @@ const INTERVALO_MS = 90; // pausa mínima entre um exame e outro
 
 /**
  * Abre a câmera em tela cheia.
- * aoLer(img, r, ms) é chamado a cada cartão novo e devolve { texto, classe } para o aviso.
- * lidos: QR Codes já lidos (para avisar cartão repetido, mesmo depois de fechar e abrir).
+ * aoLer(img, r, ms) é chamado a cada cartão novo, guarda a leitura e devolve (promessa) { texto, classe } para o aviso.
+ * lidos: QR Codes já lidos (para avisar cartão repetido, mesmo depois de fechar e abrir). Quem preenche é o aoLer.
+ * contarLeituras: quantas leituras há, contando as releituras do mesmo cartão (botão "Repetir").
  * simular: lista de arquivos de imagem para fingir uma câmera (testes no PC).
  */
-let leiturasNaPagina = 0; // conta também as releituras do mesmo cartão (botão "Repetidos")
-
-export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Set(), simular = null }) {
+export async function abrirCamera({ layout, decodificarQR, aoLer, lidos, contarLeituras, simular = null }) {
   const tela = document.createElement("div");
   tela.className = "camera";
   tela.innerHTML = `
@@ -86,7 +85,8 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
   });
   const atualizarContagem = () => {
     const n = lidos.size;
-    contagem.textContent = leiturasNaPagina > n ? `${leiturasNaPagina} leituras` : `${n} ${n === 1 ? "cartão lido" : "cartões lidos"}`;
+    const total = contarLeituras();
+    contagem.textContent = total > n ? `${total} leituras` : `${n} ${n === 1 ? "cartão lido" : "cartões lidos"}`;
   };
   atualizarContagem();
 
@@ -266,13 +266,12 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos = new Se
           voz.falar("Cartão já lido");
           mostrarUltimo(ultimo, img, r, layout, { texto: "Este cartão já foi lido", classe: "aviso" });
         } else {
-          lidos.add(r.qr);
-          leiturasNaPagina++;
           falhasSeguidas = 0;
           estado = "trocar"; posLida = cantos; perdidos = 0;
           voz.calar(); som.ok(); navigator.vibrate?.(80);
           flash.classList.remove("piscar"); void flash.offsetWidth; flash.classList.add("piscar");
-          const selo = aoLer(img, r, ms);
+          const selo = await aoLer(img, r, ms);
+          if (selo.naoGuardada) { som.aviso(); voz.falar("Atenção: leitura não guardada"); }
           atualizarContagem();
           mostrarUltimo(ultimo, img, r, layout, selo);
         }
