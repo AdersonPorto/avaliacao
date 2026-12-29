@@ -96,6 +96,17 @@
   table.notas td { padding: 8px 10px 8px 0; }
   .falta td { color: var(--suave); }
   td.aviso { color: var(--aviso); }
+  .pequeno { padding: 8px 12px; font-size: .92rem; font-weight: 600; }
+  .duvida { border-top: 1px solid var(--borda); padding: 14px 0; }
+  .duvida h3 { font-size: 1.05rem; margin: 0 0 8px; }
+  .duvida h3 .dados { font-weight: 400; }
+  .duvida canvas { display: block; max-width: 100%; max-height: 420px; border-radius: 8px; border: 1px solid var(--borda); background: #fff; }
+  .duvida .decisao > .pequeno { margin-top: 8px; }
+  .duvida p { margin: 8px 0 0; }
+  .letra { width: 46px; height: 46px; border-radius: 50%; border: 1.5px solid var(--destaque); background: transparent; color: var(--destaque); font: inherit; font-weight: 600; cursor: pointer; }
+  .colunas { margin-bottom: 10px; }
+  .colunas label { flex: 1 1 80px; font-size: .92rem; color: var(--suave); }
+  b.certo { color: var(--ok); }
   td.certo { color: var(--ok); font-weight: 700; }
 </style>
 </head>
@@ -107,6 +118,7 @@
 </header>
 <nav>
   <button type="button" data-tela="tela-cartoes" aria-pressed="true">Cartões</button>
+  <button type="button" data-tela="tela-revisao" aria-pressed="false">Dúvidas<span id="quantas-duvidas"></span></button>
   <button type="button" data-tela="tela-cadastro" aria-pressed="false">Turmas e provas</button>
   <button type="button" data-tela="tela-notas" aria-pressed="false">Notas</button>
 </nav>
@@ -122,6 +134,7 @@
   <p id="alerta" role="alert" hidden></p>
   <div id="leituras"></div>
   </section>
+  <section id="tela-revisao" hidden></section>
   <section id="tela-cadastro" hidden></section>
   <section id="tela-notas" hidden></section>
 </main>
@@ -130,7 +143,7 @@
   // O navegador guarda os arquivos por alguns minutos e, logo depois de uma
   // publicação, abriria o leitor antigo. Aqui cada arquivo é conferido com o site
   // antes de abrir (só baixa de novo o que mudou). Sem internet, segue com o guardado.
-  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "texto.js", ...["nota", "qr", "layout", "modelo-t001", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
+  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "revisao.js", "texto.js", ...["nota", "revisao", "qr", "layout", "modelo-t001", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
   await Promise.all(arquivos.map((a) => fetch(a, { cache: "no-cache" }).then((r) => r.arrayBuffer()).catch(() => {})));
   await import("./app.js");
 </script>

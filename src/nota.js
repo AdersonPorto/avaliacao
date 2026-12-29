@@ -8,6 +8,7 @@
 //   versoes: [ { nome: "A", gabarito: { 1: "C", ..., 29: "007" } }, ... ]   de 1 a 26
 // }
 import { LETRAS } from "./qr.js";
+import { pendentesDe, valoresFinais } from "./revisao.js";
 
 /** Nome do tipo de prova pela posição: A, B, ..., Z. */
 export const nomeVersao = (i) => LETRAS[i];
@@ -34,16 +35,18 @@ export const faltamNoGabarito = (versao, linhas) => linhas.filter((l) => !versao
  * Nota de uma leitura. Sem erro silencioso: quando não dá para ter certeza da
  * nota, devolve { nota: null, motivo }. Senão, devolve { nota, pontos, maximo,
  * acertos, total, questoes, conferir }, em que "conferir" são as questões com
- * aviso de leitura incerta (a nota ainda pode mudar na revisão).
+ * dúvida que o professor ainda não revisou: enquanto houver alguma, a nota é
+ * provisória. As já revisadas contam como o professor decidiu.
  * Branco, marcação dupla e coluna vazia valem zero; erro não desconta.
  */
 export function calcularNota(leitura, prova, linhas) {
   const semNota = (motivo) => ({ nota: null, motivo });
-  if (!leitura.versao) return semNota("tipo de prova em branco");
-  const versao = prova.versoes.find((v) => v.nome === leitura.versao);
+  const lido = valoresFinais(leitura);
+  if (!lido.versao) return semNota("tipo de prova em branco");
+  const versao = prova.versoes.find((v) => v.nome === lido.versao);
   if (!versao) {
     // "AB" pode ser marcação dupla: o cartão só tem letras sozinhas
-    return semNota(leitura.versao.length > 1 ? `mais de um tipo de prova marcado (${[...leitura.versao].join(" e ")})` : `a prova não tem o tipo ${leitura.versao}`);
+    return semNota(lido.versao.length > 1 ? `mais de um tipo de prova marcado (${[...lido.versao].join(" e ")})` : `a prova não tem o tipo ${lido.versao}`);
   }
   const faltam = faltamNoGabarito(versao, linhas);
   if (faltam.length) return semNota(`gabarito do tipo ${versao.nome} incompleto`);
@@ -52,7 +55,7 @@ export function calcularNota(leitura, prova, linhas) {
   const questoes = {};
   for (const l of linhas) {
     const peso = prova.pesos[formatoDe(l)] ?? 0;
-    const certo = leitura.respostas[l.questao] === versao.gabarito[l.questao];
+    const certo = lido.respostas[l.questao] === versao.gabarito[l.questao];
     maximo += peso;
     if (certo) { pontos += peso; acertos++; }
     questoes[l.questao] = { gabarito: versao.gabarito[l.questao], certo, pontos: certo ? peso : 0 };
@@ -61,16 +64,19 @@ export function calcularNota(leitura, prova, linhas) {
   return {
     nota: arredondar((pontos * prova.valor) / maximo),
     pontos, maximo, acertos, total: linhas.length, questoes,
-    conferir: [...new Set(leitura.avisos.map((a) => String(a.questao)))],
+    conferir: pendentesDe(leitura).map((d) => d.questao),
   };
 }
 
 /** Duas casas, com a metade para cima (2,345 → 2,35). */
 const arredondar = (x) => Math.round(x * 100 + 1e-7) / 100;
 
-/** As leituras do mesmo cartão disseram coisas diferentes? */
+/** As leituras do mesmo cartão dizem coisas diferentes (contando a revisão)? */
 export function leiturasDivergem(leituras) {
-  const resumo = (l) => JSON.stringify([l.versao, Object.entries(l.respostas).sort()]);
+  const resumo = (l) => {
+    const { versao, respostas } = valoresFinais(l);
+    return JSON.stringify([versao, Object.entries(respostas).sort()]);
+  };
   return new Set(leituras.map(resumo)).size > 1;
 }
 

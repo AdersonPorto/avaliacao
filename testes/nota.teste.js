@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { calcularNota, nomeVersao, lerListaAlunos, leiturasDivergem, pesosIniciais } from "../src/nota.js";
+import { colunasDe, duvidasDe, juntarColunas, leiturasQueValem, pendentesDe, porExtenso } from "../src/revisao.js";
 import { conteudoQR, separarQR } from "../src/qr.js";
 import { layoutT001 } from "../src/modelo-t001.js";
 
@@ -80,4 +81,46 @@ test("de 1 a 26 tipos: todos no cartão, sem bolinhas encostadas", () => {
     assert.equal(l.bolinhas.filter((b) => b.questao === "versao").length, n);
     l.bolinhas.forEach((a, i) => l.bolinhas.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.u - b.u, a.v - b.v) > 5, `${n}: ${a.questao}${a.valor} e ${b.questao}${b.valor}`)));
   }
+});
+
+test("revisão: a nota usa a decisão do professor e deixa de ser provisória", () => {
+  const avisos = [{ questao: 15, motivo: "rasura" }, { questao: 29, motivo: "coluna numérica vazia" }];
+  const l = leitura("A", 0, { 15: "", 29: "_07" }, avisos);
+  const antes = calcularNota(l, prova, linhas);
+  assert.deepEqual([antes.nota, antes.conferir], [3.68, ["15", "29"]]);
+  l.revisao = { 15: { valor: gabarito(0)[15] } };
+  const meio = calcularNota(l, prova, linhas);
+  assert.deepEqual([meio.nota, meio.conferir], [3.84, ["29"]]);
+  l.revisao[29] = { valor: "_07" }; // confirmada como o leitor leu: continua errada
+  const fim = calcularNota(l, prova, linhas);
+  assert.deepEqual([fim.nota, fim.conferir], [3.84, []]);
+  assert.equal(l.respostas[15], ""); // o que o leitor leu não muda
+});
+
+test("revisão: confirmar em branco também decide", () => {
+  const l = { ...leitura("A", 0, { 3: "" }, [{ questao: 3, motivo: "marca fraca" }]), revisao: { 3: { valor: "" } } };
+  assert.equal(pendentesDe(l).length, 0);
+});
+
+test("revisão: tipo de prova em branco ou duplo é dúvida, mesmo sem aviso", () => {
+  assert.deepEqual(duvidasDe(leitura("A", 0)), []);
+  assert.equal(duvidasDe(leitura("AB", 0))[0].motivo, "mais de uma marca");
+  const l = leitura("", 0);
+  assert.equal(duvidasDe(l)[0].questao, "versao");
+  l.revisao = { versao: { valor: "A" } };
+  assert.deepEqual([calcularNota(l, prova, linhas).nota, pendentesDe(l).length], [4, 0]);
+});
+
+test("revisão: só a última leitura de cada cartão, e nenhuma sem QR Code", () => {
+  const [a, b, c, d] = ["x", "y", "x", null].map((qr) => ({ qr }));
+  assert.deepEqual(new Set(leiturasQueValem([a, b, c, d])), new Set([b, c]));
+  assert.ok(leiturasQueValem([a, b, c, d]).includes(c) && !leiturasQueValem([a, b, c, d]).some((l) => l === a));
+});
+
+test("revisão: colunas do tipo B", () => {
+  assert.deepEqual(colunasDe("_07"), ["", "0", "7"]);
+  assert.deepEqual(colunasDe("1|23|"), ["1", "*", ""]);
+  assert.deepEqual(["007", "_07", ""].map((r) => juntarColunas(colunasDe(r))), ["007", "_07", ""]);
+  assert.equal(porExtenso("_07", true), "?07 (centena vazia)");
+  assert.equal(porExtenso("AB"), "A e B");
 });

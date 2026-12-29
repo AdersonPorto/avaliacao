@@ -10,6 +10,7 @@
 //   modelo      modelo do cartão (layout.modelo)
 //   qr, versao, respostas, avisos   o que o leitor decidiu
 //   bolinhas    medidas e posição de cada bolinha
+//   revisao     decisões do professor sobre as dúvidas (ver src/revisao.js); falta até a primeira
 //   pxmm, margem   escala e margem (mm) da imagem do cartão
 //   cartao, nome   imagens JPEG: cartão endireitado, sem desenhos por cima, e recorte do nome
 
@@ -26,6 +27,16 @@ export const carregarLeituras = () => operar("readonly", (l) => l.getAll());
 export async function guardarLeitura(leitura) {
   pedirPermanencia();
   return operar("readwrite", (l) => l.add(leitura));
+}
+
+/** Guarda só a revisão de uma leitura que já está no aparelho; o resto dela não muda. */
+export async function guardarRevisao(id, revisao) {
+  const leitura = await operar("readwrite", (l) => {
+    const p = l.get(id);
+    p.onsuccess = () => { if (p.result) l.put({ ...p.result, revisao }); };
+    return p;
+  });
+  if (!leitura) throw new Error("esta leitura foi apagada do aparelho");
 }
 
 export const apagarLeitura = (id) => operar("readwrite", (l) => l.delete(id));
