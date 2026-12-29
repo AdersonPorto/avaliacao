@@ -8,10 +8,12 @@
   :root {
     --fundo: #f5f5f3; --cartao: #ffffff; --texto: #1d1d1b; --suave: #6b6b66; --borda: #deded9;
     --ok: #1f7a3d; --aviso: #b26a00; --erro: #b3261e; --destaque: #2f5bd3;
+    --acertos: #2a78d6; --erros: #eb6834; --brancos: #b9b9b3;
   }
   @media (prefers-color-scheme: dark) {
     :root { --fundo: #161615; --cartao: #22221f; --texto: #ececea; --suave: #a3a39d; --borda: #3a3a36;
-      --ok: #5cc27e; --aviso: #f0a63a; --erro: #ff7a6e; --destaque: #7fa2ff; }
+      --ok: #5cc27e; --aviso: #f0a63a; --erro: #ff7a6e; --destaque: #7fa2ff;
+      --acertos: #3987e5; --erros: #d95926; --brancos: #6f6f69; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fundo); color: var(--texto); }
@@ -69,7 +71,7 @@
   table { border-collapse: collapse; font-size: .9rem; margin-top: 6px; }
   td, th { border-bottom: 1px solid var(--borda); padding: 3px 10px 3px 0; text-align: left; }
   [hidden] { display: none !important; }
-  nav { display: flex; gap: 6px; max-width: 980px; margin: 8px auto 0; padding: 0 16px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; max-width: 980px; margin: 8px auto 0; padding: 0 16px; }
   nav button { flex: 1 1 auto; background: transparent; color: var(--texto); border: 1.5px solid var(--borda); border-radius: 10px; padding: 11px 8px; font: inherit; cursor: pointer; }
   nav button[aria-pressed="true"] { border-color: var(--destaque); color: var(--destaque); font-weight: 700; }
   .nota { margin: 8px 0 0; font-size: 1.15rem; }
@@ -107,7 +109,27 @@
   .colunas { margin-bottom: 10px; }
   .colunas label { flex: 1 1 80px; font-size: .92rem; color: var(--suave); }
   b.certo { color: var(--ok); }
-  td.certo { color: var(--ok); font-weight: 700; }
+  td.certo, span.certo { color: var(--ok); font-weight: 700; }
+  .ligacao { background: none; border: 0; padding: 0; font: inherit; color: var(--destaque); text-decoration: underline; cursor: pointer; }
+  .legenda-barras { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: .92rem; }
+  .legenda-barras i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  i.certos { background: var(--acertos); }
+  i.erros { background: var(--erros); }
+  i.brancos { background: var(--brancos); }
+  i.conferir { background: repeating-linear-gradient(45deg, var(--suave) 0 2px, transparent 2px 5px); }
+  .por-questao { margin: 0; border-bottom: 1px solid var(--borda); }
+  .por-questao summary { display: flex; align-items: center; gap: 10px; padding: 11px 0; color: var(--texto); list-style: none; }
+  .por-questao summary::-webkit-details-marker { display: none; }
+  .por-questao summary > b { width: 1.6em; text-align: right; }
+  .barra { flex: 1; display: flex; gap: 2px; height: 16px; }
+  .barra i { flex: 0 1 0; border-radius: 2px; }
+  .barra i:last-child { border-radius: 2px 4px 4px 2px; }
+  .taxa { width: 7.2em; white-space: nowrap; }
+  .detalhe { padding: 0 0 14px 8px; }
+  .detalhe p { margin: 0 0 4px; }
+  table.alternativas td, table.alternativas th { padding: 6px 9px; }
+  table.alternativas td.certo { white-space: nowrap; }
+  table.alternativas td.mais { background: color-mix(in srgb, var(--destaque) 18%, transparent); }
 </style>
 </head>
 <body>
@@ -121,6 +143,7 @@
   <button type="button" data-tela="tela-revisao" aria-pressed="false">Dúvidas<span id="quantas-duvidas"></span></button>
   <button type="button" data-tela="tela-cadastro" aria-pressed="false">Turmas e provas</button>
   <button type="button" data-tela="tela-notas" aria-pressed="false">Notas</button>
+  <button type="button" data-tela="tela-relatorios" aria-pressed="false">Relatórios</button>
 </nav>
 <main>
   <section id="tela-cartoes">
@@ -137,13 +160,14 @@
   <section id="tela-revisao" hidden></section>
   <section id="tela-cadastro" hidden></section>
   <section id="tela-notas" hidden></section>
+  <section id="tela-relatorios" hidden></section>
 </main>
 <script src="vendor/jsQR.js"></script>
 <script type="module">
   // O navegador guarda os arquivos por alguns minutos e, logo depois de uma
   // publicação, abriria o leitor antigo. Aqui cada arquivo é conferido com o site
   // antes de abrir (só baixa de novo o que mudou). Sem internet, segue com o guardado.
-  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "revisao.js", "texto.js", ...["nota", "revisao", "qr", "layout", "modelos", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
+  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "relatorios.js", "revisao.js", "texto.js", ...["nota", "relatorio", "revisao", "qr", "layout", "modelos", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
   await Promise.all(arquivos.map((a) => fetch(a, { cache: "no-cache" }).then((r) => r.arrayBuffer()).catch(() => {})));
   await import("./app.js");
 </script>
