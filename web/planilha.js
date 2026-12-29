@@ -1,0 +1,145 @@
+// Tela "Lançar na planilha": o professor copia as linhas da planilha da escola, confere
+// os pares aqui e cola de volta só as notas. O que é colado fica só na memória da
+// página: não é guardado no aparelho nem enviado.
+import { situacaoDaTurma } from "../src/relatorio.js";
+import { conferirDepois, conferirPlanilha, lerPlanilha, letraDaColuna, pedacosParaColar, textoDaNota, vaiGravar } from "../src/planilha.js";
+import { questoesDe } from "../src/modelos.js";
+import { criarEscolha, esc } from "./texto.js";
+
+const alunosTexto = (n) => `${n} ${n === 1 ? "aluno" : "alunos"}`;
+const notasTexto = (n) => `${n} ${n === 1 ? "nota" : "notas"}`;
+
+export function criarTelaPlanilha({ caixa, cadastro, leituras, escolha, irParaNotas }) {
+  let texto = "", coluna = null, separador = ",", substituir = new Set(), textoDepois = "", de = null;
+
+  return function mostrar() {
+    const campos = criarEscolha(cadastro, escolha, mostrar);
+    if (!campos) {
+      caixa.innerHTML = `<p class="dados">Cadastre uma prova e uma turma em "Turmas e provas" para lançar as notas.</p>`;
+      return;
+    }
+    // trocas aceitas para uma turma ou prova não valem para outra
+    if (de?.prova !== escolha.prova || de?.turma !== escolha.turma) { substituir = new Set(); textoDepois = ""; de = { ...escolha }; }
+    caixa.innerHTML = `
+      <p><button class="ligacao voltar" type="button">Voltar às notas</button></p>
+      <div class="passo"><h2>1. Copie da planilha</h2>
+        <p>Na planilha, selecione da célula A1 até a última linha dos alunos, com os títulos e a coluna MULTI. Copie e cole aqui.</p>
+        <textarea class="antes" rows="4" spellcheck="false" autocomplete="off" aria-label="Linhas copiadas da planilha"></textarea>
+        <p class="dados">O que você cola não é guardado nem enviado. Some ao fechar a página.</p></div>
+      <div class="conferir"></div>`;
+    caixa.prepend(campos);
+    caixa.querySelector(".voltar").addEventListener("click", irParaNotas);
+    const area = caixa.querySelector(".antes");
+    area.value = texto;
+    area.addEventListener("input", () => { texto = area.value; coluna = null; substituir = new Set(); textoDepois = ""; conferir(); });
+    conferir();
+  };
+
+  function conferir() {
+    const el = caixa.querySelector(".conferir");
+    if (!texto.trim()) { el.innerHTML = ""; return; }
+    const planilha = lerPlanilha(texto);
+    if (planilha.erro) { el.innerHTML = `<p class="dados erro" role="alert">${esc(planilha.erro)}</p>`; return; }
+    coluna ??= planilha.sugerida;
+    el.innerHTML = `
+      <div class="passo"><h2>2. Confira</h2>
+        <div class="campos">
+          <label>Coluna que recebe a nota<select class="coluna">${coluna === null ? `<option value="">Escolha…</option>` : ""}${planilha.colunas.map((c) => `<option value="${c.indice}"${c.indice === coluna ? " selected" : ""}>${letraDaColuna(c.indice)}: ${esc(c.nome)}</option>`).join("")}</select></label>
+          <label>Separador decimal<select class="separador"><option value=",">Vírgula (3,84)</option><option value="."${separador === "." ? " selected" : ""}>Ponto (3.84)</option></select></label>
+        </div><div class="pares"></div></div>
+      <div class="colar"></div>`;
+    el.querySelector(".coluna").addEventListener("change", (e) => { coluna = Number(e.target.value); substituir = new Set(); textoDepois = ""; conferir(); });
+    el.querySelector(".separador").addEventListener("change", (e) => { separador = e.target.value; mostrarPares(planilha); });
+    if (coluna !== null) mostrarPares(planilha);
+  }
+
+  function mostrarPares(planilha) {
+    const { prova, turma } = escolha;
+    const situacoes = situacaoDaTurma(turma, prova, leituras, questoesDe(prova.codigo));
+    const { itens, semLinha } = conferirPlanilha(planilha, coluna, situacoes, substituir);
+    const quantos = (...e) => itens.filter((x) => e.includes(x.estado)).length;
+    const nota = (n) => (n === null ? "—" : textoDaNota(n, separador));
+    const situacao = (x) => {
+      const mais = x.motivo ? `<br><span class="dados">${esc(x.motivo)}</span>` : "";
+      if (x.estado === "lancar") return `vai lançar${mais}`;
+      if (x.estado === "igual") return `já está lá${mais}`;
+      if (x.estado === "existe" || x.estado === "substituir")
+        return `<label class="trocar"><input type="checkbox" data-linha="${x.linha}"${x.estado === "substituir" ? " checked" : ""}>Trocar "${esc(x.atual)}"</label>${mais}`;
+      return `${x.estado === "bloqueada" ? "bloqueado: " : ""}${esc(x.motivo)}`;
+    };
+    const classe = (x) => ({ existe: "aviso", substituir: "aviso", bloqueada: "erro" })[x.estado] ?? "";
+    const comNotaFora = semLinha.filter((s) => s.final);
+    const pares = caixa.querySelector(".pares");
+    pares.innerHTML = `
+      <p><b>${quantos("lancar", "substituir")}</b> para lançar${quantos("igual") ? ` · <b>${quantos("igual")}</b> já na planilha` : ""}${quantos("existe") ? ` · <b>${quantos("existe")}</b> com outra coisa escrita` : ""}${quantos("bloqueada") ? ` · <b>${quantos("bloqueada")}</b> bloqueados` : ""} · <b>${quantos("sem-nota", "fora")}</b> sem nota</p>
+      <p class="dados">Quem não tem nota final não recebe nada: a célula fica como está.</p>
+      ${quantos("bloqueada") ? `<p class="dados">Para desbloquear, escreva o número da chamada depois do nome, na lista da turma em "Turmas e provas".</p>` : ""}
+      ${comNotaFora.length ? `<p class="dados erro">${alunosTexto(comNotaFora.length)} com nota não ${comNotaFora.length === 1 ? "está" : "estão"} na planilha com esse nome: ${esc(comNotaFora.map((s) => `${s.aluno.nome} (${nota(s.r.nota)})`).join("; "))}.</p>` : ""}
+      <div class="rolar"><table class="notas"><tr>${planilha.chamada === null ? "" : "<th>Nº</th>"}<th>Aluno na planilha</th><th>Nota</th><th>Situação</th></tr>
+      ${itens.map((x) => `<tr class="${["sem-nota", "fora"].includes(x.estado) ? "falta" : ""}">${planilha.chamada === null ? "" : `<td>${esc(x.chamada)}</td>`}<td>${esc(x.nome)}</td><td><b>${nota(x.nota)}</b></td><td class="${classe(x)}">${situacao(x)}</td></tr>`).join("")}</table></div>`;
+    for (const c of pares.querySelectorAll("[data-linha]")) {
+      c.addEventListener("change", () => {
+        if (c.checked) substituir.add(Number(c.dataset.linha)); else substituir.delete(Number(c.dataset.linha));
+        const { x, y } = { x: scrollX, y: scrollY };
+        mostrarPares(planilha);
+        scrollTo(x, y);
+      });
+    }
+    mostrarColar(planilha, itens);
+  }
+
+  function mostrarColar(planilha, itens) {
+    const el = caixa.querySelector(".colar");
+    const pedacos = pedacosParaColar(planilha, coluna, itens, separador);
+    if (!pedacos.length) { el.innerHTML = `<p class="dados">Não há nota para lançar nesta planilha.</p>`; return; }
+    const celula = (i) => `${letraDaColuna(coluna)}${i + 1}`;
+    el.innerHTML = `
+      <div class="passo"><h2>3. Cole na planilha</h2>
+        <p>${pedacos.length === 1 ? "Copie as notas, toque uma vez na célula indicada e cole." : `São ${pedacos.length} partes, para não mexer no que já está escrito. Copie e cole uma de cada vez.`}</p>
+        ${pedacos.map((p, k) => `<div class="pedaco"><p>Célula <b>${celula(p.inicio)}</b>, na linha de <b>${esc(p.itens[0].nome)}</b></p>
+          <button class="botao pequeno" type="button" data-pedaco="${k}">Copiar ${notasTexto(p.itens.length)}</button> <span class="dados" role="status"></span></div>`).join("")}
+        <p class="dados">As células valem se você copiou desde a A1. Se a linha do aluno não bater, pare e copie a planilha de novo.</p></div>
+      <div class="passo"><h2>4. Confira o resultado</h2>
+        <p>Depois de colar, copie as mesmas linhas da planilha mais uma vez e cole aqui.</p>
+        <textarea class="depois" rows="4" spellcheck="false" autocomplete="off" aria-label="Linhas da planilha depois de colar as notas"></textarea>
+        <div class="resultado" role="status"></div></div>`;
+    for (const b of el.querySelectorAll("[data-pedaco]")) {
+      b.addEventListener("click", async () => {
+        const p = pedacos[b.dataset.pedaco], aviso = b.nextElementSibling;
+        try {
+          await copiar(p.celulas);
+          aviso.textContent = `Copiado. Cole em ${celula(p.inicio)}.`;
+        } catch (e) { aviso.textContent = `Não consegui copiar (${e.message || e.name}).`; }
+      });
+    }
+    const area = el.querySelector(".depois");
+    const verificar = () => {
+      const r = el.querySelector(".resultado");
+      if (!textoDepois.trim()) { r.innerHTML = ""; return; }
+      const c = conferirDepois(planilha, lerPlanilha(textoDepois), coluna, itens, separador);
+      if (c.erro) { r.innerHTML = `<p class="dados erro">${esc(c.erro)}</p>`; return; }
+      const total = itens.filter(vaiGravar).length;
+      r.innerHTML = `<p class="${c.erradas.length ? "dados erro" : ""}"><b${c.erradas.length ? "" : ` class="certo"`}>${c.certas} de ${total}</b> notas certas na planilha.</p>
+        ${c.erradas.length ? `<ul class="lista">${c.erradas.map((x) => `<li class="erro">${esc(x.item.nome)}: esperava ${textoDaNota(x.item.nota, separador)}, veio ${x.veio ? `"${esc(x.veio)}"` : "vazio"}${x.dica ? ` (${esc(x.dica)})` : ""}</li>`).join("")}</ul>` : ""}
+        ${c.mudaram.length ? `<p>Outras células que mudaram. É normal só em fórmulas que usam a nota:</p><ul class="lista">${c.mudaram.map((m) => `<li class="aviso">${m.celula}: "${esc(m.antes)}" → "${esc(m.depois)}"</li>`).join("")}</ul>` : `<p>Nenhuma outra célula mudou.</p>`}`;
+    };
+    area.value = textoDepois;
+    area.addEventListener("input", () => { textoDepois = area.value; verificar(); });
+    verificar();
+  }
+}
+
+/** Copia uma coluna. Vai também como tabela, para cada nota cair na sua célula, e não todas em uma só. */
+async function copiar(celulas) {
+  const simples = celulas.join("\n");
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    const html = `<table><tbody>${celulas.map((c) => `<tr><td>${esc(c)}</td></tr>`).join("")}</tbody></table>`;
+    try {
+      return await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([simples], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }),
+      })]);
+    } catch { /* alguns navegadores só aceitam texto simples */ }
+  }
+  if (!navigator.clipboard) throw new Error("o navegador só deixa copiar em endereço https");
+  await navigator.clipboard.writeText(simples);
+}

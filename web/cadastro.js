@@ -1,7 +1,7 @@
 // Tela "Turmas e provas": cadastro de turmas, provas e o gabarito de cada tipo de
 // prova (de 1 a 26 tipos, A a Z). Tudo fica só neste aparelho, e cada
 // mudança é guardada na hora. Os formatos dos dados estão em src/nota.js e aqui:
-//   turma = { id, nome, alunos: [ { id: "90101", nome: "Aluno Teste 2-01" } ] }
+//   turma = { id, nome, alunos: [ { id: "90101", nome: "Aluno Teste 2-01", chamada: "5" (opcional) } ] }
 import { criarBanco, pedirPermanencia } from "./banco.js";
 import { esc, lerNumero } from "./texto.js";
 import { CODIGOS, questoesDe } from "../src/modelos.js";
@@ -228,8 +228,8 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     el.innerHTML = `
       <summary><b class="titulo"></b> <span class="dados"></span></summary>
       <div class="campos"><label>Nome da turma<input class="nome-turma" value="${esc(turma.nome)}"></label></div>
-      <label class="lista-alunos">Alunos, um por linha: ID do cartão e nome. Dá para colar duas colunas de uma planilha.
-        <textarea rows="8" spellcheck="false" placeholder="90101; Aluno Teste 2-01">${esc(turma.alunos.map((a) => `${a.id}; ${a.nome}`).join("\n"))}</textarea></label>
+      <label class="lista-alunos">Alunos, um por linha: ID do cartão, nome e, se quiser, número da chamada. Dá para colar as colunas de uma planilha, nessa ordem.
+        <textarea rows="8" spellcheck="false" placeholder="90101; Aluno Teste 2-01; 5">${esc(turma.alunos.map((a) => `${a.id}; ${a.nome}${a.chamada ? `; ${a.chamada}` : ""}`).join("\n"))}</textarea></label>
       <p class="dados situacao" role="status"></p>
       <button class="apagar apagar-item" type="button">Apagar esta turma</button>`;
     const mostrarTitulo = () => {
