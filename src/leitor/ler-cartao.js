@@ -27,7 +27,7 @@ const TINTA_COMUM = 0.45; // numa impressão comum
 const TINTA_CLARA = 0.6; // acima disso, é uma cópia muito clara
 
 /** Lê uma foto. Devolve { ok, erro?, qr, versao, respostas, avisos, bolinhas, H }. */
-export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {}) {
+export function lerCartao(img, layout, { decodificarQR, layoutDoQR, corrigirLuz = true } = {}) {
   const red = cinzaReduzido(img, 1000);
   let candidatos = candidatosMarcador(red);
   let encaixe = encaixarMarcadores(candidatos, layout);
@@ -74,6 +74,9 @@ export function lerCartao(img, layout, { decodificarQR, corrigirLuz = true } = {
       }
     }
   }
+
+  // o QR Code diz qual é o desenho do cartão (os quadrados pretos são iguais em todos)
+  if (qr && layoutDoQR) layout = layoutDoQR(qr);
 
   // Bolinhas
   // brilho de cada ponto do cartão; com a correção de luz, o brilho é medido em

@@ -29,7 +29,7 @@ const INTERVALO_MS = 90; // pausa mínima entre um exame e outro
  * contarLeituras: quantas leituras há, contando as releituras do mesmo cartão (botão "Repetir").
  * simular: lista de arquivos de imagem para fingir uma câmera (testes no PC).
  */
-export async function abrirCamera({ layout, decodificarQR, aoLer, lidos, contarLeituras, simular = null }) {
+export async function abrirCamera({ layout, layoutDoQR, decodificarQR, aoLer, lidos, contarLeituras, simular = null }) {
   const tela = document.createElement("div");
   tela.className = "camera";
   tela.innerHTML = `
@@ -250,7 +250,7 @@ export async function abrirCamera({ layout, decodificarQR, aoLer, lidos, contarL
         ctxG.drawImage(fonte, 0, 0, grande.width, grande.height);
         const img = ctxG.getImageData(0, 0, grande.width, grande.height);
         const tL = performance.now();
-        const r = lerCartao(img, layout, { decodificarQR });
+        const r = lerCartao(img, layout, { decodificarQR, layoutDoQR });
         const ms = Math.round(performance.now() - tL);
         if (!r.ok || !r.qr) {
           // sem QR Code a leitura não é confiável (imagem tremida ou cartão mal encaixado);

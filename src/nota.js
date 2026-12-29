@@ -1,0 +1,94 @@
+// Regras da nota: compara as respostas lidas com o gabarito do tipo de prova
+// marcado no cartão. Só contas, sem tela: funciona igual no navegador e no Node.
+//
+// prova = {
+//   codigo: "T001"                       código que vai no QR Code dos cartões
+//   nome, valor: 4                       quanto vale a prova inteira
+//   pesos: { CE: 1, ABCD: 2, ... }       pontos de cada questão, pelo formato
+//   versoes: [ { nome: "A", gabarito: { 1: "C", ..., 29: "007" } }, ... ]   de 1 a 26
+// }
+import { LETRAS } from "./qr.js";
+
+/** Nome do tipo de prova pela posição: A, B, ..., Z. */
+export const nomeVersao = (i) => LETRAS[i];
+export const MAX_VERSOES = LETRAS.length; // o cartão marca o tipo com uma letra só
+
+/** Formato de uma questão da planta: "CE", "ABCD", "ABCDE" ou "numero". */
+export const formatoDe = (linha) => (linha.tipo === "numero" ? "numero" : linha.letras);
+
+export const NOME_FORMATO = {
+  CE: "Certo ou errado (tipo A)",
+  numero: "Número de 000 a 999 (tipo B)",
+  ABCD: "Alternativas A a D (tipo C)",
+  ABCDE: "Alternativas A a E",
+};
+
+// O professor costuma dar 1 ponto ao tipo A e 2 ao tipo C; os outros são só um começo.
+const PESO_INICIAL = { CE: 1 };
+export const pesosIniciais = (linhas) => Object.fromEntries(linhas.map((l) => [formatoDe(l), PESO_INICIAL[formatoDe(l)] ?? 2]));
+
+/** Questões ainda sem resposta no gabarito de um tipo de prova. */
+export const faltamNoGabarito = (versao, linhas) => linhas.filter((l) => !versao.gabarito[l.questao]).map((l) => l.questao);
+
+/**
+ * Nota de uma leitura. Sem erro silencioso: quando não dá para ter certeza da
+ * nota, devolve { nota: null, motivo }. Senão, devolve { nota, pontos, maximo,
+ * acertos, total, questoes, conferir }, em que "conferir" são as questões com
+ * aviso de leitura incerta (a nota ainda pode mudar na revisão).
+ * Branco, marcação dupla e coluna vazia valem zero; erro não desconta.
+ */
+export function calcularNota(leitura, prova, linhas) {
+  const semNota = (motivo) => ({ nota: null, motivo });
+  if (!leitura.versao) return semNota("tipo de prova em branco");
+  const versao = prova.versoes.find((v) => v.nome === leitura.versao);
+  if (!versao) {
+    // "AB" pode ser marcação dupla: o cartão só tem letras sozinhas
+    return semNota(leitura.versao.length > 1 ? `mais de um tipo de prova marcado (${[...leitura.versao].join(" e ")})` : `a prova não tem o tipo ${leitura.versao}`);
+  }
+  const faltam = faltamNoGabarito(versao, linhas);
+  if (faltam.length) return semNota(`gabarito do tipo ${versao.nome} incompleto`);
+
+  let pontos = 0, maximo = 0, acertos = 0;
+  const questoes = {};
+  for (const l of linhas) {
+    const peso = prova.pesos[formatoDe(l)] ?? 0;
+    const certo = leitura.respostas[l.questao] === versao.gabarito[l.questao];
+    maximo += peso;
+    if (certo) { pontos += peso; acertos++; }
+    questoes[l.questao] = { gabarito: versao.gabarito[l.questao], certo, pontos: certo ? peso : 0 };
+  }
+  if (!(maximo > 0)) return semNota("os pontos das questões somam zero");
+  return {
+    nota: arredondar((pontos * prova.valor) / maximo),
+    pontos, maximo, acertos, total: linhas.length, questoes,
+    conferir: [...new Set(leitura.avisos.map((a) => String(a.questao)))],
+  };
+}
+
+/** Duas casas, com a metade para cima (2,345 → 2,35). */
+const arredondar = (x) => Math.round(x * 100 + 1e-7) / 100;
+
+/** As leituras do mesmo cartão disseram coisas diferentes? */
+export function leiturasDivergem(leituras) {
+  const resumo = (l) => JSON.stringify([l.versao, Object.entries(l.respostas).sort()]);
+  return new Set(leituras.map(resumo)).size > 1;
+}
+
+/**
+ * Lê a lista de alunos colada: uma linha por aluno, ID e nome separados por
+ * ponto e vírgula, tabulação (como sai de uma planilha) ou espaço.
+ * Devolve { alunos, erros }.
+ */
+export function lerListaAlunos(texto) {
+  const alunos = [], erros = [], vistos = new Set();
+  texto.split(/\r?\n/).forEach((linha, i) => {
+    if (!linha.trim()) return;
+    const m = linha.trim().match(/^([^\s;|]+)(?:\s*[;\t]\s*|\s+)(\S.*)$/);
+    if (!m) return erros.push(`linha ${i + 1}: escreva o ID e o nome`);
+    const [, id, nome] = m;
+    if (vistos.has(id)) return erros.push(`linha ${i + 1}: o ID ${id} está repetido`);
+    vistos.add(id);
+    alunos.push({ id, nome: nome.trim() });
+  });
+  return { alunos, erros };
+}

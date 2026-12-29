@@ -1,0 +1,83 @@
+// Testes das regras da nota. Uso: npm test
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { calcularNota, nomeVersao, lerListaAlunos, leiturasDivergem, pesosIniciais } from "../src/nota.js";
+import { conteudoQR, separarQR } from "../src/qr.js";
+import { layoutT001 } from "../src/modelo-t001.js";
+
+const { linhas } = JSON.parse(readFileSync(new URL("./layout_T001.json", import.meta.url)));
+const certa = (l, k = 0) => (l.tipo === "numero" ? "007" : l.letras[(l.questao + k) % l.letras.length]);
+const gabarito = (k) => Object.fromEntries(linhas.map((l) => [l.questao, certa(l, k)]));
+// 7 tipos de prova: a quantidade não é fixa
+const prova = { codigo: "T001", valor: 4, pesos: pesosIniciais(linhas), versoes: Array.from({ length: 7 }, (_, i) => ({ nome: nomeVersao(i), gabarito: gabarito(i) })) };
+const leitura = (versao, k, mudar = {}, avisos = []) => ({ versao, respostas: { ...gabarito(k), ...mudar }, avisos });
+
+test("os tipos de prova vão de A a Z", () => {
+  assert.deepEqual([0, 3, 4, 25].map(nomeVersao), ["A", "D", "E", "Z"]);
+});
+
+test("cada tipo usa o seu gabarito, inclusive o sétimo", () => {
+  for (let i = 0; i < 7; i++) assert.equal(calcularNota(leitura(nomeVersao(i), i), prova, linhas).nota, 4);
+  assert.ok(calcularNota(leitura("G", 0), prova, linhas).nota < 4);
+});
+
+test("pesos: 10 x 1 + 20 x 2 = 50 pontos", () => {
+  // erra a 1 (1 ponto) e a 11 (2 pontos): 47 de 50, vezes 4 = 3,76
+  const r = calcularNota(leitura("A", 0, { 1: "", 11: "AB" }), prova, linhas);
+  assert.deepEqual([r.pontos, r.maximo, r.acertos, r.nota], [47, 50, 28, 3.76]);
+});
+
+test("coluna vazia do tipo B não vale como zero", () => {
+  const r = calcularNota(leitura("A", 0, { 29: "_07" }), prova, linhas);
+  assert.equal(r.questoes[29].certo, false);
+  assert.equal(r.questoes[30].certo, true);
+});
+
+test("sem certeza do tipo ou do gabarito, não há nota", () => {
+  assert.match(calcularNota(leitura("", 0), prova, linhas).motivo, /em branco/);
+  assert.match(calcularNota(leitura("AB", 0), prova, linhas).motivo, /mais de um/);
+  assert.match(calcularNota(leitura("H", 0), prova, linhas).motivo, /não tem o tipo H/);
+  const incompleta = { ...prova, versoes: [{ nome: "A", gabarito: { ...gabarito(0), 30: "" } }] };
+  assert.match(calcularNota(leitura("A", 0), incompleta, linhas).motivo, /incompleto/);
+  const zerada = { ...prova, pesos: {} };
+  assert.equal(calcularNota(leitura("A", 0), zerada, linhas).nota, null);
+});
+
+test("aviso de leitura fica marcado para conferir", () => {
+  const r = calcularNota(leitura("A", 0, {}, [{ questao: 15, motivo: "rasura" }]), prova, linhas);
+  assert.deepEqual([r.nota, r.conferir], [4, ["15"]]);
+});
+
+test("lista de alunos: planilha, ponto e vírgula, homônimos e erros", () => {
+  const r = lerListaAlunos("1\tAna Lima\n2; Ana Lima\n\n3 Beto  \n2;Caio\n9");
+  assert.deepEqual(r.alunos, [{ id: "1", nome: "Ana Lima" }, { id: "2", nome: "Ana Lima" }, { id: "3", nome: "Beto" }]);
+  assert.equal(r.erros.length, 2);
+});
+
+test("QR Code e leituras repetidas", () => {
+  assert.deepEqual(separarQR("QG1|T001|90101"), { avaliacao: "T001", aluno: "90101", versoes: "ABCD" });
+  for (const versoes of ["AB", "ABCD", "ABCDEFGH", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]) {
+    const qr = conteudoQR({ avaliacao: "T001", aluno: "1", versoes });
+    assert.equal(separarQR(qr).versoes, versoes);
+    assert.equal(qr.length, "QG1|T001|1".length);
+  }
+  assert.equal(separarQR(null), null);
+  assert.equal(separarQR("https://exemplo"), null);
+  assert.equal(leiturasDivergem([leitura("A", 0), leitura("A", 0)]), false);
+  assert.equal(leiturasDivergem([leitura("A", 0), leitura("A", 0, { 3: "" })]), true);
+});
+
+test("a planta de A a D é a mesma dos cartões já impressos", () => {
+  const impressa = JSON.parse(readFileSync(new URL("./layout_T001.json", import.meta.url)));
+  const { altura, ...versao } = layoutT001().versao;
+  assert.deepEqual({ ...layoutT001(), versao }, impressa);
+});
+
+test("de 1 a 26 tipos: todos no cartão, sem bolinhas encostadas", () => {
+  for (let n = 1; n <= 26; n++) {
+    const l = layoutT001("ABCDEFGHIJKLMNOPQRSTUVWXYZ".slice(0, n));
+    assert.equal(l.bolinhas.filter((b) => b.questao === "versao").length, n);
+    l.bolinhas.forEach((a, i) => l.bolinhas.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.u - b.u, a.v - b.v) > 5, `${n}: ${a.questao}${a.valor} e ${b.questao}${b.valor}`)));
+  }
+});

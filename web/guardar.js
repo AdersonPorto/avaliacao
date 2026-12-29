@@ -13,45 +13,18 @@
 //   pxmm, margem   escala e margem (mm) da imagem do cartão
 //   cartao, nome   imagens JPEG: cartão endireitado, sem desenhos por cima, e recorte do nome
 
-const BANCO = "leitor-de-cartoes";
+import { criarBanco, pedirPermanencia } from "./banco.js";
+
 const LOJA = "leituras";
-let abertura = null;
-
-function abrir() {
-  abertura ??= new Promise((ok, falhou) => {
-    const p = indexedDB.open(BANCO, 1);
-    p.onupgradeneeded = () => p.result.createObjectStore(LOJA, { keyPath: "id", autoIncrement: true });
-    p.onsuccess = () => {
-      const db = p.result;
-      // se o navegador fechar o banco (ou outra aba precisar mudá-lo), abre de novo no próximo uso
-      db.onclose = () => { abertura = null; };
-      db.onversionchange = () => { db.close(); abertura = null; };
-      ok(db);
-    };
-    p.onerror = () => falhou(p.error);
-  });
-  abertura.catch(() => { abertura = null; });
-  return abertura;
-}
-
-/** Faz uma operação e só termina quando o aparelho confirma que gravou. */
-async function operar(modo, fazer) {
-  const db = await abrir();
-  return new Promise((ok, falhou) => {
-    const t = db.transaction(LOJA, modo);
-    const pedido = fazer(t.objectStore(LOJA));
-    t.oncomplete = () => ok(pedido.result);
-    t.onerror = t.onabort = () => falhou(t.error ?? new Error("gravação interrompida"));
-  });
-}
+const banco = criarBanco("leitor-de-cartoes", [LOJA]);
+const operar = (modo, fazer) => banco(LOJA, modo, fazer);
 
 /** Todas as leituras guardadas, da mais antiga para a mais nova. */
 export const carregarLeituras = () => operar("readonly", (l) => l.getAll());
 
 /** Guarda uma leitura nova (nunca por cima de outra) e devolve o id. */
 export async function guardarLeitura(leitura) {
-  // pede ao navegador para não apagar os dados quando faltar espaço no aparelho
-  navigator.storage?.persist?.().catch(() => {});
+  pedirPermanencia();
   return operar("readwrite", (l) => l.add(leitura));
 }
 

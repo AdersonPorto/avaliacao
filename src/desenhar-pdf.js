@@ -1,14 +1,12 @@
 // Desenha cartões-resposta em PDF a partir da planta calculada em layout.js.
 import qrcode from "qrcode-generator";
 import { MEDIDAS } from "./layout.js";
+import { conteudoQR } from "./qr.js";
 
 const CINZA_CONTORNO = 110;
 const CINZA_LETRA = 140;
 
-/** Texto que vai dentro do QR Code: só identificadores, sem nome, nota ou gabarito. */
-export function conteudoQR({ avaliacao, aluno }) {
-  return `QG1|${avaliacao}|${aluno}`;
-}
+export { conteudoQR };
 
 /**
  * Desenha um cartão na página atual.
@@ -46,7 +44,7 @@ export function desenharCartao(doc, layout, origem, dados) {
   doc.text("Preencha toda a bolinha com caneta azul ou preta.", ...P(8, 23));
 
   // QR Code
-  desenharQR(doc, conteudoQR(dados), ...P(layout.qr.u, layout.qr.v), layout.qr.tamanho);
+  desenharQR(doc, conteudoQR({ ...dados, versoes: layout.bolinhas.filter((b) => b.questao === "versao").map((b) => b.valor).join("") || undefined }), ...P(layout.qr.u, layout.qr.v), layout.qr.tamanho);
 
   // Linhas de questões
   for (const linha of layout.linhas) {
@@ -79,7 +77,7 @@ export function desenharCartao(doc, layout, origem, dados) {
     doc.setFontSize(7);
     doc.text("Tipo de prova", x, y - 1);
     doc.setDrawColor(CINZA_CONTORNO);
-    doc.rect(x, y, layout.versao.largura, 8);
+    doc.rect(x, y, layout.versao.largura, layout.versao.altura);
   }
 
   // Blocos do tipo B

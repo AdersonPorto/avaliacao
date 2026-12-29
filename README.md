@@ -16,6 +16,10 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
   das dúvidas. Recarregar ou fechar a página não apaga; "Apagar esta leitura", "Apagar todas" ou limpar os dados do site
   no navegador apagam. Cada navegador tem a sua lista. No iPhone, o Safari pode apagar tudo após 7 dias sem uso do site.
   Ainda não há criptografia: só dados fictícios.
+- `src/nota.js` — regras da nota: pontos por formato de questão, valor da prova e gabarito de cada tipo de prova (A a Z).
+- `src/qr.js` — o texto do QR Code, que também diz quantos tipos de prova o cartão tem. `src/modelo-t001.js` monta a planta.
+- `web/cadastro.js` e `web/notas.js` — telas de turmas, provas e notas. O cadastro fica no aparelho (`web/banco.js`), como as leituras.
+- `ferramentas/gerar-lote3.js` — gera o lote 3 (4 cartões com tipos de prova de A a H e a nota esperada), em `testes/lote3/`.
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
 
 ## Gerar os cartões de teste
@@ -23,6 +27,12 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 ```
 npm install
 node ferramentas/gerar-cartoes-teste.js
+```
+
+## Testar as regras da nota e a planta do cartão
+
+```
+npm test
 ```
 
 ## Testar o leitor

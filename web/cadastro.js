@@ -1,0 +1,262 @@
+// Tela "Turmas e provas": cadastro de turmas, provas e o gabarito de cada tipo de
+// prova (de 1 a 26 tipos, A a Z). Tudo fica só neste aparelho, e cada
+// mudança é guardada na hora. Os formatos dos dados estão em src/nota.js e aqui:
+//   turma = { id, nome, alunos: [ { id: "90101", nome: "Aluno Teste 2-01" } ] }
+import { criarBanco, pedirPermanencia } from "./banco.js";
+import { esc, lerNumero } from "./texto.js";
+import { MAX_VERSOES, NOME_FORMATO, faltamNoGabarito, formatoDe, lerListaAlunos, nomeVersao, pesosIniciais } from "../src/nota.js";
+
+const banco = criarBanco("leitor-cadastro", ["turmas", "provas"]);
+
+export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo, aoMudar }) {
+  const turmas = await banco("turmas", "readonly", (l) => l.getAll());
+  const provas = await banco("provas", "readonly", (l) => l.getAll());
+
+  caixa.innerHTML = `
+    <div class="exemplo leitura"><p class="dados">Ainda não há nada cadastrado. Para experimentar, crie uma turma e uma prova fictícias, com os alunos dos cartões de teste.</p>
+      <button class="botao" type="button">Criar dados fictícios</button></div>
+    <h2 class="secao">Provas</h2><div class="provas"></div>
+    <button class="botao secundario nova-prova" type="button">Nova prova</button>
+    <h2 class="secao">Turmas</h2><div class="turmas"></div>
+    <button class="botao secundario nova-turma" type="button">Nova turma</button>`;
+  const $ = (s) => caixa.querySelector(s);
+  const mostrarExemplo = () => { $(".exemplo").hidden = turmas.length + provas.length > 0; };
+
+  /** Guarda no aparelho e mostra o resultado na linha de situação do quadro. */
+  async function guardar(loja, item, quadro) {
+    pedirPermanencia();
+    try {
+      item.id = await banco(loja, "readwrite", (l) => l.put(item));
+      if (quadro) situacao(quadro, "Guardado neste aparelho.");
+    } catch (e) {
+      if (!quadro) throw e;
+      situacao(quadro, `Não consegui guardar (${e.message || e.name}). Se a página for recarregada, esta mudança se perde.`, true);
+    }
+    aoMudar();
+  }
+  function situacao(quadro, texto, erro = false) {
+    const p = quadro.querySelector(".situacao");
+    p.textContent = texto;
+    p.classList.toggle("erro", erro);
+  }
+  async function apagar(loja, lista, item, quadro, pergunta) {
+    if (!confirm(pergunta)) return;
+    try { await banco(loja, "readwrite", (l) => l.delete(item.id)); } catch (e) { return situacao(quadro, `Não consegui apagar: ${e.message}`, true); }
+    lista.splice(lista.indexOf(item), 1);
+    quadro.remove();
+    mostrarExemplo();
+    aoMudar();
+  }
+
+  // ---------- Provas ----------
+  function quadroProva(prova, aberta) {
+    const el = document.createElement("details");
+    el.className = "leitura cadastro";
+    el.open = aberta;
+    const formatos = [...new Set(linhas.map(formatoDe))];
+    el.innerHTML = `
+      <summary><b class="titulo"></b> <span class="dados resumo-prova"></span></summary>
+      <div class="campos">
+        <label>Nome da prova<input class="nome-prova" value="${esc(prova.nome)}"></label>
+        <label>Código no QR Code dos cartões<input class="codigo" value="${esc(prova.codigo)}" autocapitalize="characters"></label>
+        <label>A prova vale (nota máxima)<input class="valor" inputmode="decimal" value="${esc(String(prova.valor).replace(".", ","))}"></label>
+      </div>
+      <h3>Pontos por questão</h3>
+      <div class="campos">${formatos.map((f) => `<label>${esc(NOME_FORMATO[f] ?? f)}: ${linhas.filter((l) => formatoDe(l) === f).length} questões
+        <input data-peso="${esc(f)}" inputmode="decimal" value="${esc(String(prova.pesos[f] ?? 0).replace(".", ","))}"></label>`).join("")}</div>
+      <p class="dados">A nota é a parte dos pontos que o aluno acertou, vezes o valor da prova. Erro não desconta.</p>
+      <h3>Gabarito de cada tipo de prova</h3>
+      <div class="versoes"></div>
+      <div class="botoes-linha"><button class="botao secundario mais" type="button"></button>
+        <button class="apagar menos" type="button"></button></div>
+      <p class="dados situacao" role="status"></p>
+      <button class="apagar apagar-item" type="button">Apagar esta prova</button>`;
+    const q = (s) => el.querySelector(s);
+
+    const mostrarTitulo = () => {
+      q(".titulo").textContent = prova.nome || "Prova sem nome";
+      const prontas = prova.versoes.filter((v) => !faltamNoGabarito(v, linhas).length).length;
+      q(".resumo-prova").textContent = `${prova.codigo ? `código ${prova.codigo}` : "sem código"} · ${prova.versoes.length} ${prova.versoes.length === 1 ? "tipo" : "tipos"} de prova, ${prontas} com gabarito completo`;
+      q(".mais").hidden = prova.versoes.length >= MAX_VERSOES;
+      q(".mais").textContent = `Adicionar tipo ${nomeVersao(prova.versoes.length)}`;
+      q(".menos").hidden = prova.versoes.length < 2;
+      q(".menos").textContent = `Tirar tipo ${prova.versoes.at(-1).nome}`;
+    };
+    const salvar = () => { mostrarTitulo(); return guardar("provas", prova, el); };
+
+    q(".nome-prova").addEventListener("change", (e) => { prova.nome = e.target.value.trim(); salvar(); });
+    q(".codigo").addEventListener("change", (e) => {
+      const codigo = e.target.value.trim();
+      if (!codigo) return situacao(el, "Não guardado: escreva o código que está no QR Code dos cartões.", true);
+      if (provas.some((p) => p !== prova && p.codigo === codigo)) return situacao(el, `Não guardado: já há outra prova com o código ${codigo}.`, true);
+      prova.codigo = codigo;
+      salvar();
+    });
+    q(".valor").addEventListener("change", (e) => {
+      const n = lerNumero(e.target.value);
+      if (!n) return situacao(el, "Não guardado: o valor da prova precisa ser um número maior que zero.", true);
+      prova.valor = n;
+      salvar();
+    });
+    for (const c of el.querySelectorAll("[data-peso]")) {
+      c.addEventListener("change", () => {
+        const n = lerNumero(c.value);
+        if (n === null) return situacao(el, "Não guardado: os pontos precisam ser um número, como 1 ou 0,5.", true);
+        prova.pesos[c.dataset.peso] = n;
+        salvar();
+      });
+    }
+
+    const caixaVersoes = q(".versoes");
+    const porVersao = (v) => caixaVersoes.append(quadroVersao(v, salvar));
+    prova.versoes.forEach(porVersao);
+    q(".mais").addEventListener("click", () => {
+      const v = { nome: nomeVersao(prova.versoes.length), gabarito: {} };
+      prova.versoes.push(v);
+      porVersao(v);
+      salvar();
+    });
+    q(".menos").addEventListener("click", () => {
+      const v = prova.versoes.at(-1);
+      if (Object.values(v.gabarito).some(Boolean) && !confirm(`Tirar o tipo ${v.nome} e o gabarito dele?`)) return;
+      prova.versoes.pop();
+      caixaVersoes.lastElementChild.remove();
+      salvar();
+    });
+    q(".apagar-item").addEventListener("click", () => apagar("provas", provas, prova, el, `Apagar a prova "${prova.nome}" e todos os gabaritos dela? As leituras dos cartões continuam guardadas.`));
+    mostrarTitulo();
+    return el;
+  }
+
+  function quadroVersao(versao, salvar) {
+    const el = document.createElement("details");
+    el.className = "versao";
+    el.innerHTML = `<summary>Tipo ${esc(versao.nome)} <span class="dados"></span></summary><div class="gabarito"></div>`;
+    const mostrarFalta = () => {
+      const n = linhas.length - faltamNoGabarito(versao, linhas).length;
+      el.querySelector("summary .dados").textContent = n === linhas.length ? "completo" : `${n} de ${linhas.length} respostas`;
+    };
+    const grade = el.querySelector(".gabarito");
+    // as questões só são montadas quando o tipo é aberto: com muitos tipos, a tela continua leve
+    el.addEventListener("toggle", () => {
+      if (!el.open || grade.childElementCount) return;
+      for (const l of linhas) grade.append(linhaGabarito(l, versao, () => { mostrarFalta(); return salvar(); }));
+    });
+    mostrarFalta();
+    return el;
+  }
+
+  function linhaGabarito(l, versao, salvar) {
+    const el = document.createElement("div");
+    el.className = "questao";
+    el.setAttribute("role", "group");
+    el.setAttribute("aria-label", `Questão ${l.questao}`);
+    el.innerHTML = `<b>${l.questao}</b>`;
+    if (l.tipo === "numero") {
+      const c = document.createElement("input");
+      c.inputMode = "numeric"; c.maxLength = 3; c.placeholder = "000"; c.value = versao.gabarito[l.questao] ?? "";
+      c.setAttribute("aria-label", `Resposta da questão ${l.questao}, de 000 a 999`);
+      c.addEventListener("change", () => {
+        const t = c.value.trim();
+        if (t && !/^\d{1,3}$/.test(t)) { c.value = versao.gabarito[l.questao] ?? ""; return; } // só números: volta ao que estava
+        c.value = versao.gabarito[l.questao] = t && t.padStart(3, "0"); // 7 é marcado como 007
+        salvar();
+      });
+      el.append(c);
+      return el;
+    }
+    for (const letra of l.letras) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "letra"; b.textContent = letra;
+      b.setAttribute("aria-pressed", versao.gabarito[l.questao] === letra);
+      b.addEventListener("click", () => {
+        versao.gabarito[l.questao] = letra;
+        for (const o of el.querySelectorAll(".letra")) o.setAttribute("aria-pressed", o === b);
+        salvar();
+      });
+      el.append(b);
+    }
+    return el;
+  }
+
+  $(".nova-prova").addEventListener("click", async () => {
+    const livre = provas.some((p) => p.codigo === codigoPadrao) ? "" : codigoPadrao;
+    const prova = { nome: "Nova prova", codigo: livre, valor: 4, pesos: pesosIniciais(linhas), versoes: [{ nome: "A", gabarito: {} }] };
+    provas.push(prova);
+    const el = quadroProva(prova, true);
+    $(".provas").append(el);
+    mostrarExemplo();
+    await guardar("provas", prova, el);
+    if (!livre) situacao(el, "Escreva o código que está no QR Code dos cartões desta prova.", true);
+  });
+
+  // ---------- Turmas ----------
+  function quadroTurma(turma, aberta) {
+    const el = document.createElement("details");
+    el.className = "leitura cadastro";
+    el.open = aberta;
+    el.innerHTML = `
+      <summary><b class="titulo"></b> <span class="dados"></span></summary>
+      <div class="campos"><label>Nome da turma<input class="nome-turma" value="${esc(turma.nome)}"></label></div>
+      <label class="lista-alunos">Alunos, um por linha: ID do cartão e nome. Dá para colar duas colunas de uma planilha.
+        <textarea rows="8" spellcheck="false" placeholder="90101; Aluno Teste 2-01">${esc(turma.alunos.map((a) => `${a.id}; ${a.nome}`).join("\n"))}</textarea></label>
+      <p class="dados situacao" role="status"></p>
+      <button class="apagar apagar-item" type="button">Apagar esta turma</button>`;
+    const mostrarTitulo = () => {
+      el.querySelector(".titulo").textContent = turma.nome || "Turma sem nome";
+      el.querySelector("summary .dados").textContent = `${turma.alunos.length} ${turma.alunos.length === 1 ? "aluno" : "alunos"}`;
+    };
+    el.querySelector(".nome-turma").addEventListener("change", (e) => { turma.nome = e.target.value.trim(); mostrarTitulo(); guardar("turmas", turma, el); });
+    el.querySelector("textarea").addEventListener("change", (e) => {
+      const { alunos, erros } = lerListaAlunos(e.target.value);
+      for (const a of alunos) {
+        const outra = turmas.find((t) => t !== turma && t.alunos.some((x) => x.id === a.id));
+        if (outra) erros.push(`o ID ${a.id} já está na turma ${outra.nome}`);
+      }
+      if (erros.length) return situacao(el, `Lista não guardada: ${erros.slice(0, 5).join("; ")}${erros.length > 5 ? `; e mais ${erros.length - 5}` : ""}.`, true);
+      turma.alunos = alunos;
+      mostrarTitulo();
+      guardar("turmas", turma, el);
+    });
+    el.querySelector(".apagar-item").addEventListener("click", () => apagar("turmas", turmas, turma, el, `Apagar a turma "${turma.nome}" e a lista de alunos? As leituras dos cartões continuam guardadas.`));
+    mostrarTitulo();
+    return el;
+  }
+
+  $(".nova-turma").addEventListener("click", () => {
+    const turma = { nome: "Nova turma", alunos: [] };
+    turmas.push(turma);
+    const el = quadroTurma(turma, true);
+    $(".turmas").append(el);
+    mostrarExemplo();
+    guardar("turmas", turma, el);
+  });
+
+  $(".exemplo button").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    const { turma, prova } = criarExemplo();
+    turmas.push(turma); provas.push(prova);
+    const qt = quadroTurma(turma, false), qp = quadroProva(prova, true);
+    $(".turmas").append(qt); $(".provas").append(qp);
+    mostrarExemplo();
+    await guardar("turmas", turma, qt);
+    await guardar("provas", prova, qp);
+    e.target.disabled = false;
+  });
+
+  for (const p of provas) $(".provas").append(quadroProva(p, false));
+  for (const t of turmas) $(".turmas").append(quadroTurma(t, false));
+  mostrarExemplo();
+
+  return {
+    turmas, provas,
+    provaDoCodigo: (codigo) => provas.find((p) => p.codigo === codigo) ?? null,
+    acharAluno(id) {
+      for (const turma of turmas) {
+        const aluno = turma.alunos.find((a) => a.id === id);
+        if (aluno) return { ...aluno, turma };
+      }
+      return null;
+    },
+  };
+}

@@ -38,12 +38,14 @@ export const MEDIDAS = {
   margemConteudo: { esquerda: 6, direita: 176 },
 };
 
+const POR_LINHA = 4; // tipos de prova em cada linha do campo
+
 /**
  * Calcula a posição de tudo o que vai no cartão.
  *
  * modelo = {
  *   codigo: "T001",
- *   versoes: "ABCD" (ou "" para não ter campo de versão),
+ *   versoes: "ABCD", "ABCDEFGH"... de A a Z (ou "" para não ter campo de versão),
  *   questoes: [ { n: 1, tipo: "letras", letras: "CE" }, { n: 29, tipo: "numero" }, ... ]
  * }
  *
@@ -124,21 +126,23 @@ export function calcularLayout(modelo, formato = FORMATO_MEIO_A4) {
   if (modelo.versoes) {
     const vVersao = M.topoGrade + alturaUltimaColuna * M.alturaLinha + 6;
     const uVersao = colunas.length ? layout.linhas.at(-1).u : 8;
-    const larguraCaixa = modelo.versoes.length * M.passoBolinha + 4;
-    if (vVersao + 8 > M.baseGrade + 2) {
+    // quatro por linha: mais tipos de prova só aumentam a altura do campo
+    const larguraCaixa = Math.min(POR_LINHA, modelo.versoes.length) * M.passoBolinha + 4;
+    const alturaCaixa = 8 + (Math.ceil(modelo.versoes.length / POR_LINHA) - 1) * M.alturaLinha;
+    if (vVersao + alturaCaixa > M.baseGrade + 2) {
       // sem espaço embaixo: vai para a direita da grade
-      layout.versao = { u: fimUltimaColuna, v: M.topoGrade, largura: larguraCaixa };
+      layout.versao = { u: fimUltimaColuna, v: M.topoGrade, largura: larguraCaixa, altura: alturaCaixa };
       uLivre = fimUltimaColuna + larguraCaixa + M.folgaColunas;
     } else {
-      layout.versao = { u: uVersao, v: vVersao, largura: larguraCaixa };
+      layout.versao = { u: uVersao, v: vVersao, largura: larguraCaixa, altura: alturaCaixa };
       uLivre = Math.max(fimUltimaColuna, uVersao + larguraCaixa + M.folgaColunas);
     }
     [...modelo.versoes].forEach((letra, k) => {
       layout.bolinhas.push({
         questao: "versao",
         valor: letra,
-        u: layout.versao.u + 2 + M.raioBolinha + k * M.passoBolinha,
-        v: layout.versao.v + 4,
+        u: layout.versao.u + 2 + M.raioBolinha + (k % POR_LINHA) * M.passoBolinha,
+        v: layout.versao.v + 4 + Math.floor(k / POR_LINHA) * M.alturaLinha,
       });
     });
   }
