@@ -2,17 +2,19 @@
 // respostas esperadas e guarda as leituras no aparelho.
 import { lerCartao, recortar, LIMITES } from "../src/leitor/ler-cartao.js";
 import { abrirCamera } from "./camera.js";
-import { carregarLeituras, guardarLeitura, apagarLeitura, apagarTodas } from "./guardar.js";
+import { carregarLeituras, guardarLeitura, guardarRevisao, apagarLeitura, apagarTodas } from "./guardar.js";
 import { abrirCadastro } from "./cadastro.js";
 import { criarTelaNotas } from "./notas.js";
+import { criarTelaRevisao } from "./revisao.js";
 import { esc, comVirgula } from "./texto.js";
 import { calcularNota } from "../src/nota.js";
+import { leiturasQueValem, pendentesDe, porExtenso, valoresFinais } from "../src/revisao.js";
 import { separarQR } from "../src/qr.js";
 import { layoutT001, layoutDoQR } from "../src/modelo-t001.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "28/12/2026, 5";
+const VERSAO = "28/12/2026, 6";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001();
@@ -112,9 +114,10 @@ async function registrarLeitura(img, r, ms, origem) {
   }
   const { selo } = conferir(leitura);
   const n = notaDe(leitura);
+  const duvidas = pendentesDe(leitura).length;
   if (!n) return selo;
   // na câmera, a nota vem primeiro; o resultado do teste continua junto
-  const texto = n.nota === null ? `Sem nota: ${n.motivo}` : `Nota ${comVirgula(n.nota)}`;
+  const texto = n.nota === null ? `Sem nota: ${n.motivo}` : duvidas ? `Nota provisória ${comVirgula(n.nota)}, ${textoDuvidas(duvidas)}` : `Nota ${comVirgula(n.nota)}`;
   return { texto: `${texto} · ${selo.texto}`, classe: n.nota === null && selo.classe === "ok" ? "aviso" : selo.classe };
 }
 
@@ -129,23 +132,60 @@ function incluir(leitura, aberta) {
   if (leitura.qr) lidos.add(leitura.qr);
   const bloco = criarBloco(leitura, aberta);
   quadros.set(leitura, bloco);
-  mostrarNota(leitura);
+  atualizarQuadros(leitura.qr);
   caixa.prepend(bloco);
+}
+
+/** Uma leitura nova, apagada ou revisada muda o quadro das outras do mesmo cartão e a conta das dúvidas. */
+function atualizarQuadros(qr) {
+  for (const l of leituras) if (l.qr === qr) mostrarNota(l);
+  contarDuvidas();
+}
+
+const textoDuvidas = (n) => `${n} ${n === 1 ? "dúvida" : "dúvidas"}`;
+
+function contarDuvidas() {
+  const n = leiturasQueValem(leituras).filter((l) => pendentesDe(l).length).length;
+  document.getElementById("quantas-duvidas").textContent = n ? ` (${n})` : "";
+}
+
+/** Guarda decisões da revisão: { questao: valor }, em que null desfaz. */
+async function decidirDuvidas(leitura, mudancas) {
+  const revisao = { ...leitura.revisao };
+  for (const [q, valor] of Object.entries(mudancas)) {
+    if (valor === null) delete revisao[q];
+    else revisao[q] = { valor, quando: new Date().toISOString() };
+  }
+  // a que não pôde ser guardada no aparelho é revisada só na tela, como o resto dela
+  if (leitura.id !== undefined) await guardarRevisao(leitura.id, revisao);
+  leitura.revisao = revisao;
+  atualizarQuadros(leitura.qr);
+}
+
+function notaEmHtml(leitura) {
+  const n = notaDe(leitura);
+  if (!n) return "";
+  const aluno = cadastro?.acharAluno(separarQR(leitura.qr)?.aluno);
+  const quem = aluno ? `${esc(aluno.nome)} · ${esc(aluno.turma.nome)}` : "Aluno não cadastrado";
+  return n.nota === null
+    ? `<b>Sem nota</b>: ${esc(n.motivo)}<br><span class="dados">${quem}</span>`
+    : `Nota${n.conferir.length ? " provisória" : ""} <b>${comVirgula(n.nota)}</b> de ${comVirgula(n.prova.valor)}<br><span class="dados">${quem} · ${n.acertos} de ${n.total} certas · ${pontos(n.pontos)} de ${pontos(n.maximo)} pontos</span>`;
 }
 
 /** Escreve (ou atualiza) a nota e a tabela de respostas no quadro de uma leitura. */
 function mostrarNota(leitura) {
   const bloco = quadros.get(leitura);
   const n = notaDe(leitura);
-  const aluno = cadastro?.acharAluno(separarQR(leitura.qr)?.aluno);
   const p = bloco.querySelector(".nota");
   p.hidden = !n;
-  if (n) {
-    const quem = aluno ? `${esc(aluno.nome)} · ${esc(aluno.turma.nome)}` : "Aluno não cadastrado";
-    p.innerHTML = n.nota === null
-      ? `<b>Sem nota</b>: ${esc(n.motivo)}<br><span class="dados">${quem}</span>`
-      : `Nota <b>${comVirgula(n.nota)}</b> de ${comVirgula(n.prova.valor)}<br><span class="dados">${quem} · ${n.acertos} de ${n.total} certas · ${pontos(n.pontos)} de ${pontos(n.maximo)} pontos${n.conferir.length ? " · confira os avisos antes de usar" : ""}</span>`;
-  }
+  p.innerHTML = notaEmHtml(leitura);
+  // só a última leitura do cartão vale, e só ela é revisada
+  const vale = !leitura.qr || leituras.findLast((l) => l.qr === leitura.qr) === leitura;
+  bloco.querySelector(".substituida").hidden = vale;
+  const duvidas = leitura.qr && vale ? pendentesDe(leitura).length : 0;
+  const bt = bloco.querySelector(".revisar");
+  bt.hidden = !duvidas;
+  bt.textContent = `Revisar ${textoDuvidas(duvidas)}`;
   bloco.querySelector(".respostas").innerHTML = tabela(leitura, conferir(leitura).esp, n?.questoes);
 }
 const pontos = (x) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
@@ -171,12 +211,17 @@ function conferir(r) {
   return { esp, divergencias, total, semAviso, selo: { texto, classe } };
 }
 
+/** O título é o número impresso no cartão; a origem e a hora da leitura vão embaixo. */
+function tituloDe(r, esp = conferir(r).esp) {
+  const aluno = separarQR(r.qr)?.aluno;
+  if (!esp) return aluno ? `Cartão do ID ${aluno}` : r.origem;
+  return esp.cartao > 200 ? `Cartão ${numeroImpresso(esp)}` : esp.cartao > 100 ? `Cartão ${esp.cartao - 100}` : `Cartão ${esp.cartao} (lote 1)`;
+}
+
 /** Monta o quadro de uma leitura. As recuperadas do aparelho vêm com o cartão fechado, para a página abrir rápido. */
 function criarBloco(r, aberta) {
   const { esp, divergencias, selo } = conferir(r);
-  const aluno = separarQR(r.qr)?.aluno;
-  // o título é o número impresso no cartão; a origem e a hora da leitura vão embaixo
-  const nomeCartao = esp ? (esp.cartao > 200 ? `Cartão ${numeroImpresso(esp)}` : esp.cartao > 100 ? `Cartão ${esp.cartao - 100}` : `Cartão ${esp.cartao} (lote 1)`) : aluno ? `Cartão do ID ${aluno}` : r.origem;
+  const nomeCartao = tituloDe(r, esp);
   const quando = new Date(r.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   const bloco = document.createElement("section");
   bloco.className = "leitura";
@@ -184,12 +229,14 @@ function criarBloco(r, aberta) {
     <div class="topo"><h2>${esc(nomeCartao)}</h2><span class="selo ${selo.classe}">${selo.texto}</span></div>
     ${r.id === undefined ? `<p class="dados erro">Não guardada no aparelho</p>` : ""}
     <p class="nota" hidden></p>
+    <p class="dados substituida" hidden>Este cartão foi lido de novo depois: vale a leitura mais nova.</p>
+    <button class="botao pequeno revisar" type="button" hidden></button>
     <img class="nome" alt="Nome escrito no cartão">
     <p class="dados">${nomeCartao === r.origem ? "" : `${esc(r.origem)} · `}${esc(quando)} · QR Code: <b>${esc(r.qr ?? "não lido")}</b> · Tipo de prova: <b>${esc(r.versao || "em branco")}</b> · ${r.ms} ms
       ${esp ? ` · ${esc(esp.cenario)}` : ""}</p>
     ${r.avisos.length ? `<p class="dados">Avisos de leitura incerta: ${r.avisos.map((a) => `<b>${esc(rotulo(a.questao))}</b> (${esc(a.motivo)})`).join(", ")}</p>` : ""}
     ${divergencias.length ? `<ul class="lista">${divergencias.map((d) => `<li class="${d.avisado ? "aviso" : "erro"}">${esc(rotulo(d.rot))}: leu "${esc(d.lido)}", o esperado era "${esc(d.certo)}"${d.avisado ? " (com aviso)" : " — sem aviso"}</li>`).join("")}</ul>` : ""}
-    <details><summary>Ver as respostas lidas</summary><div class="respostas"></div></details>
+    <details><summary>Ver as respostas lidas</summary><div class="respostas rolar"></div></details>
     <details class="ver-cartao"><summary>Ver o cartão</summary>
       <div class="legenda">No cartão endireitado:<span style="background:#1f9d48"></span>marcada<span style="background:#e08a00"></span>marca fraca ou rasura<span style="background:#d93025"></span>diferente do esperado</div>
       <canvas class="cartao"></canvas></details>
@@ -207,6 +254,8 @@ function criarBloco(r, aberta) {
   });
   ver.open = aberta;
 
+  bloco.querySelector(".revisar").addEventListener("click", () => revisar(r));
+
   bloco.querySelector(".apagar").addEventListener("click", async () => {
     if (!confirm(`Apagar a leitura "${nomeCartao}" (${quando}) deste aparelho?`)) return;
     try {
@@ -216,6 +265,7 @@ function criarBloco(r, aberta) {
     quadros.delete(r);
     if (!leituras.some((l) => l.qr === r.qr)) lidos.delete(r.qr); // pode ser lido de novo
     bloco.remove();
+    atualizarQuadros(r.qr);
     atualizarResumo();
   });
   return bloco;
@@ -230,6 +280,7 @@ btApagarTodas.addEventListener("click", async () => {
   falhas = 0;
   caixa.replaceChildren();
   alerta.hidden = true;
+  contarDuvidas();
   atualizarResumo();
 });
 
@@ -281,8 +332,13 @@ async function desenharCartao(cv, r, esp) {
 }
 
 function tabela(r, esp, corrigidas) {
-  const linhas = [["Tipo de prova", r.versao, esp?.versao]];
-  for (const l of layout.linhas) linhas.push([`Questão ${l.questao}`, r.respostas[l.questao], esp?.respostas[l.questao], corrigidas?.[l.questao]]);
+  const final = valoresFinais(r);
+  const lido = (q, valor, numero) => {
+    const vale = q === "versao" ? final.versao : final.respostas[q];
+    return vale === valor ? valor : `${porExtenso(vale, numero)} (leu ${porExtenso(valor, numero)})`;
+  };
+  const linhas = [["Tipo de prova", lido("versao", r.versao), esp?.versao]];
+  for (const l of layout.linhas) linhas.push([`Questão ${l.questao}`, lido(l.questao, r.respostas[l.questao], l.tipo === "numero"), esp?.respostas[l.questao], corrigidas?.[l.questao]]);
   return `<table><tr><th></th><th>Lido</th>${esp ? "<th>Roteiro</th>" : ""}${corrigidas ? "<th>Gabarito</th><th>Pontos</th>" : ""}</tr>${linhas
     .map(([a, b, c, q]) => `<tr><td>${a}</td><td>${esc(b || "—")}</td>${esp ? `<td>${esc(c || "—")}</td>` : ""}${corrigidas ? (q ? `<td>${esc(q.gabarito)}</td><td class="${q.certo ? "certo" : ""}">${pontos(q.pontos)}</td>` : "<td></td><td></td>") : ""}</tr>`)
     .join("")}</table>`;
@@ -306,17 +362,27 @@ function atualizarResumo() {
 
 const rotulo = (q) => (q === "versao" ? "Tipo de prova" : /^\d+$/.test(String(q)) ? `Questão ${q}` : String(q));
 
-// ---------- Telas: Cartões, Turmas e provas, Notas ----------
+// ---------- Telas: Cartões, Dúvidas, Turmas e provas, Notas ----------
 const abas = [...document.querySelectorAll("nav [data-tela]")];
 let mostrarNotas = () => {};
-for (const aba of abas) {
-  aba.addEventListener("click", () => {
-    for (const a of abas) {
-      a.setAttribute("aria-pressed", a === aba);
-      document.getElementById(a.dataset.tela).hidden = a !== aba;
-    }
-    if (aba.dataset.tela === "tela-notas") mostrarNotas();
-  });
+function abrirTela(tela) {
+  for (const a of abas) {
+    a.setAttribute("aria-pressed", a.dataset.tela === tela);
+    document.getElementById(a.dataset.tela).hidden = a.dataset.tela !== tela;
+  }
+  if (tela === "tela-notas") mostrarNotas();
+  if (tela === "tela-revisao") telaRevisao.mostrar();
+}
+for (const aba of abas) aba.addEventListener("click", () => abrirTela(aba.dataset.tela));
+
+const telaRevisao = criarTelaRevisao({
+  caixa: document.getElementById("tela-revisao"), leituras, layoutDe: (l) => layoutDoQR(l.qr),
+  titulo: (l) => tituloDe(l), rotulo, notaEmHtml, decidir: decidirDuvidas,
+});
+/** Abre a tela de dúvidas já no cartão desta leitura. */
+function revisar(leitura) {
+  abrirTela("tela-revisao");
+  telaRevisao.abrir(leitura);
 }
 
 /** O número que está impresso no cartão de teste: "05" no lote 1, "2-05" e "3-05" nos outros. */
@@ -336,7 +402,7 @@ try {
     caixa: document.getElementById("tela-cadastro"), linhas: layout.linhas, codigoPadrao: layout.modelo, criarExemplo,
     aoMudar: () => { for (const l of leituras) mostrarNota(l); },
   });
-  mostrarNotas = criarTelaNotas({ caixa: document.getElementById("tela-notas"), linhas: layout.linhas, cadastro, leituras });
+  mostrarNotas = criarTelaNotas({ caixa: document.getElementById("tela-notas"), linhas: layout.linhas, cadastro, leituras, revisar });
 } catch (e) {
   for (const id of ["tela-cadastro", "tela-notas"]) document.getElementById(id).textContent = `Este navegador não deixou abrir o cadastro (${e.message || e.name}).`;
 }
