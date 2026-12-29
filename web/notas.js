@@ -6,7 +6,7 @@ import { questoesDe } from "../src/modelos.js";
 import { baixar, criarEscolha, esc, comVirgula } from "./texto.js";
 
 /** escolha: a prova e a turma escolhidas, as mesmas na tela "Relatórios". */
-export function criarTelaNotas({ caixa, cadastro, leituras, revisar, escolha }) {
+export function criarTelaNotas({ caixa, cadastro, leituras, revisar, escolha, irParaPlanilha }) {
   return function mostrar() {
     const campos = criarEscolha(cadastro, escolha, mostrar);
     if (!campos) {
@@ -31,13 +31,15 @@ export function criarTelaNotas({ caixa, cadastro, leituras, revisar, escolha }) 
 
     caixa.innerHTML = `
       <p><b>${lidos} de ${turma.alunos.length}</b> cartões lidos · <b>${notas.length}</b> com nota final${notas.length ? ` · média <b>${comVirgula(notas.reduce((s, x) => s + x, 0) / notas.length)}</b> de ${comVirgula(prova.valor)}` : ""}${pendentes ? ` · <b>${pendentes}</b> para conferir` : ""}</p>
-      <div class="botoes-linha"><button class="botao secundario pequeno baixar" type="button">Baixar lista de notas</button>
-        <span class="dados">Planilha CSV. Nota provisória fica só na coluna "Situação".</span></div>
+      <div class="botoes-linha"><button class="botao pequeno lancar" type="button">Lançar na planilha</button>
+        <button class="botao secundario pequeno baixar" type="button">Baixar lista de notas</button>
+        <span class="dados">A lista é um CSV. Nota provisória fica só na coluna "Situação".</span></div>
       <div class="rolar"><table class="notas"><tr><th>Aluno</th><th>Tipo</th><th>Acertos</th><th>Nota</th><th>Situação</th></tr>${itens.map((s) => linha(s, s.aluno.nome)).join("")}</table></div>
       ${estranhos.length ? `<h2 class="secao">Cartões de alunos que não estão em nenhuma turma</h2>
         <div class="rolar"><table class="notas"><tr><th>ID</th><th>Tipo</th><th>Acertos</th><th>Nota</th><th>Situação</th></tr>${estranhos.map(([id, lista]) => linha(situacaoDoAluno({ id }, lista, prova, linhas), id)).join("")}</table></div>` : ""}`;
     caixa.prepend(campos);
     for (const b of caixa.querySelectorAll(".revisar")) b.addEventListener("click", () => revisar(leituras[b.dataset.leitura]));
+    caixa.querySelector(".lancar").addEventListener("click", irParaPlanilha);
     caixa.querySelector(".baixar").addEventListener("click", () => baixar(`notas ${prova.nome} ${turma.nome}.csv`, paraCSV(tabelaDeNotas(itens, turma, prova))));
   };
 }

@@ -82,19 +82,23 @@ export function leiturasDivergem(leituras) {
 
 /**
  * Lê a lista de alunos colada: uma linha por aluno, ID e nome separados por
- * ponto e vírgula, tabulação (como sai de uma planilha) ou espaço.
+ * ponto e vírgula, tabulação (como sai de uma planilha) ou espaço. Depois do nome
+ * pode vir "; número da chamada", que separa homônimos na planilha da escola.
  * Devolve { alunos, erros }.
  */
 export function lerListaAlunos(texto) {
-  const alunos = [], erros = [], vistos = new Set();
+  const alunos = [], erros = [], vistos = new Set(), chamadas = new Set();
   texto.split(/\r?\n/).forEach((linha, i) => {
     if (!linha.trim()) return;
     const m = linha.trim().match(/^([^\s;|]+)(?:\s*[;\t]\s*|\s+)(\S.*)$/);
     if (!m) return erros.push(`linha ${i + 1}: escreva o ID e o nome`);
-    const [, id, nome] = m;
+    const id = m[1];
+    const [, nome, chamada] = m[2].match(/^(.*?)(?:\s*[;\t]\s*(\d+))?[\s;]*$/);
     if (vistos.has(id)) return erros.push(`linha ${i + 1}: o ID ${id} está repetido`);
     vistos.add(id);
-    alunos.push({ id, nome: nome.trim() });
+    if (chamada && chamadas.has(Number(chamada))) return erros.push(`linha ${i + 1}: a chamada ${chamada} está repetida`);
+    if (chamada) chamadas.add(Number(chamada));
+    alunos.push({ id, nome: nome.trim(), ...(chamada && { chamada }) });
   });
   return { alunos, erros };
 }
