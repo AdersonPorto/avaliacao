@@ -8,13 +8,13 @@ import { criarTelaNotas } from "./notas.js";
 import { criarTelaRevisao } from "./revisao.js";
 import { esc, comVirgula } from "./texto.js";
 import { calcularNota } from "../src/nota.js";
-import { leiturasQueValem, pendentesDe, porExtenso, valoresFinais } from "../src/revisao.js";
+import { duvidasDe, leiturasQueValem, pendentesDe, porExtenso, valoresFinais } from "../src/revisao.js";
 import { separarQR } from "../src/qr.js";
 import { layoutT001, layoutDoQR } from "../src/modelo-t001.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "28/12/2026, 6";
+const VERSAO = "29/12/2026, 1";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001();
@@ -186,6 +186,11 @@ function mostrarNota(leitura) {
   const bt = bloco.querySelector(".revisar");
   bt.hidden = !duvidas;
   bt.textContent = `Revisar ${textoDuvidas(duvidas)}`;
+  const selo = seloAgora(leitura);
+  const elSelo = bloco.querySelector(".selo");
+  elSelo.className = `selo ${selo.classe}`;
+  elSelo.textContent = selo.texto;
+  bloco.querySelector(".avisos").innerHTML = avisosEmHtml(leitura);
   bloco.querySelector(".respostas").innerHTML = tabela(leitura, conferir(leitura).esp, n?.questoes);
 }
 const pontos = (x) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
@@ -211,6 +216,26 @@ function conferir(r) {
   return { esp, divergencias, total, semAviso, selo: { texto, classe } };
 }
 
+/** O selo do teste, trocado por "Revisado" quando todas as dúvidas foram decididas. Um erro sem aviso continua à vista. */
+function seloAgora(leitura) {
+  const { selo } = conferir(leitura);
+  const revisado = duvidasDe(leitura).length > 0 && !pendentesDe(leitura).length;
+  return revisado && selo.classe !== "erro" ? { texto: "Revisado", classe: "ok" } : selo;
+}
+
+/** Os avisos que ainda esperam o professor e um resumo dos que ele já decidiu. */
+function avisosEmHtml(leitura) {
+  const duvidas = duvidasDe(leitura);
+  const faltam = duvidas.filter((d) => d.decisao === null);
+  const corrigidas = duvidas.filter((d) => d.decisao !== null && d.decisao !== d.lido);
+  const confirmadas = duvidas.length - faltam.length - corrigidas.length;
+  const partes = [];
+  if (faltam.length) partes.push(`Avisos de leitura incerta: ${faltam.map((d) => `<b>${esc(rotulo(d.questao))}</b> (${esc(d.motivo)})`).join(", ")}`);
+  if (confirmadas) partes.push(`Você confirmou ${confirmadas} ${confirmadas === 1 ? "marca" : "marcas"} com aviso.`);
+  if (corrigidas.length) partes.push(`Você corrigiu: ${corrigidas.map((d) => `<b>${esc(rotulo(d.questao))}</b>`).join(", ")}.`);
+  return partes.join("<br>");
+}
+
 /** O título é o número impresso no cartão; a origem e a hora da leitura vão embaixo. */
 function tituloDe(r, esp = conferir(r).esp) {
   const aluno = separarQR(r.qr)?.aluno;
@@ -220,13 +245,13 @@ function tituloDe(r, esp = conferir(r).esp) {
 
 /** Monta o quadro de uma leitura. As recuperadas do aparelho vêm com o cartão fechado, para a página abrir rápido. */
 function criarBloco(r, aberta) {
-  const { esp, divergencias, selo } = conferir(r);
+  const { esp, divergencias } = conferir(r);
   const nomeCartao = tituloDe(r, esp);
   const quando = new Date(r.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   const bloco = document.createElement("section");
   bloco.className = "leitura";
   bloco.innerHTML = `
-    <div class="topo"><h2>${esc(nomeCartao)}</h2><span class="selo ${selo.classe}">${selo.texto}</span></div>
+    <div class="topo"><h2>${esc(nomeCartao)}</h2><span class="selo"></span></div>
     ${r.id === undefined ? `<p class="dados erro">Não guardada no aparelho</p>` : ""}
     <p class="nota" hidden></p>
     <p class="dados substituida" hidden>Este cartão foi lido de novo depois: vale a leitura mais nova.</p>
@@ -234,7 +259,7 @@ function criarBloco(r, aberta) {
     <img class="nome" alt="Nome escrito no cartão">
     <p class="dados">${nomeCartao === r.origem ? "" : `${esc(r.origem)} · `}${esc(quando)} · QR Code: <b>${esc(r.qr ?? "não lido")}</b> · Tipo de prova: <b>${esc(r.versao || "em branco")}</b> · ${r.ms} ms
       ${esp ? ` · ${esc(esp.cenario)}` : ""}</p>
-    ${r.avisos.length ? `<p class="dados">Avisos de leitura incerta: ${r.avisos.map((a) => `<b>${esc(rotulo(a.questao))}</b> (${esc(a.motivo)})`).join(", ")}</p>` : ""}
+    <p class="dados avisos"></p>
     ${divergencias.length ? `<ul class="lista">${divergencias.map((d) => `<li class="${d.avisado ? "aviso" : "erro"}">${esc(rotulo(d.rot))}: leu "${esc(d.lido)}", o esperado era "${esc(d.certo)}"${d.avisado ? " (com aviso)" : " — sem aviso"}</li>`).join("")}</ul>` : ""}
     <details><summary>Ver as respostas lidas</summary><div class="respostas rolar"></div></details>
     <details class="ver-cartao"><summary>Ver o cartão</summary>
