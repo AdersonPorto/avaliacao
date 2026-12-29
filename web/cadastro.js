@@ -4,23 +4,41 @@
 //   turma = { id, nome, alunos: [ { id: "90101", nome: "Aluno Teste 2-01" } ] }
 import { criarBanco, pedirPermanencia } from "./banco.js";
 import { esc, lerNumero } from "./texto.js";
+import { CODIGOS, questoesDe } from "../src/modelos.js";
 import { MAX_VERSOES, NOME_FORMATO, faltamNoGabarito, formatoDe, lerListaAlunos, nomeVersao, pesosIniciais } from "../src/nota.js";
 
 const banco = criarBanco("leitor-cadastro", ["turmas", "provas"]);
 
-export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo, aoMudar }) {
+export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
   const turmas = await banco("turmas", "readonly", (l) => l.getAll());
   const provas = await banco("provas", "readonly", (l) => l.getAll());
 
   caixa.innerHTML = `
-    <div class="exemplo leitura"><p class="dados">Ainda não há nada cadastrado. Para experimentar, crie uma turma e uma prova fictícias, com os alunos dos cartões de teste.</p>
-      <button class="botao" type="button">Criar dados fictícios</button></div>
+    <div class="exemplo leitura"><p class="dados"></p>
+      <button class="botao" type="button"></button></div>
     <h2 class="secao">Provas</h2><div class="provas"></div>
     <button class="botao secundario nova-prova" type="button">Nova prova</button>
     <h2 class="secao">Turmas</h2><div class="turmas"></div>
     <button class="botao secundario nova-turma" type="button">Nova turma</button>`;
   const $ = (s) => caixa.querySelector(s);
-  const mostrarExemplo = () => { $(".exemplo").hidden = turmas.length + provas.length > 0; };
+
+  // Dados fictícios: cria tudo ou, se já foram criados antes, só o que falta para os cartões de teste novos.
+  function faltaNoExemplo() {
+    const exemplo = criarExemplo();
+    const turma = turmas.find((t) => t.nome === exemplo.turma.nome);
+    if (!turma) return turmas.length + provas.length ? null : { ...exemplo, alunos: exemplo.turma.alunos, nova: true };
+    const alunos = exemplo.turma.alunos.filter((a) => !turmas.some((t) => t.alunos.some((x) => x.id === a.id)));
+    return alunos.length ? { turma, alunos, provas: exemplo.provas.filter((p) => !provas.some((x) => x.codigo === p.codigo)) } : null;
+  }
+  function mostrarExemplo() {
+    const falta = faltaNoExemplo();
+    $(".exemplo").hidden = !falta;
+    if (!falta) return;
+    $(".exemplo p").textContent = falta.nova
+      ? "Ainda não há nada cadastrado. Para experimentar, crie uma turma e provas fictícias, com os alunos dos cartões de teste."
+      : `Há cartões de teste novos: faltam ${falta.alunos.length} alunos fictícios${falta.provas.length ? " e a prova deles" : ""}. O que você já cadastrou não muda.`;
+    $(".exemplo button").textContent = falta.nova ? "Criar dados fictícios" : "Completar dados fictícios";
+  }
 
   /** Guarda no aparelho e mostra o resultado na linha de situação do quadro. */
   async function guardar(loja, item, quadro) {
@@ -53,6 +71,7 @@ export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo,
     const el = document.createElement("details");
     el.className = "leitura cadastro";
     el.open = aberta;
+    const linhas = questoesDe(prova.codigo);
     const formatos = [...new Set(linhas.map(formatoDe))];
     el.innerHTML = `
       <summary><b class="titulo"></b> <span class="dados resumo-prova"></span></summary>
@@ -89,8 +108,19 @@ export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo,
       const codigo = e.target.value.trim();
       if (!codigo) return situacao(el, "Não guardado: escreva o código que está no QR Code dos cartões.", true);
       if (provas.some((p) => p !== prova && p.codigo === codigo)) return situacao(el, `Não guardado: já há outra prova com o código ${codigo}.`, true);
+      const novas = questoesDe(codigo);
+      if (novas === linhas) { prova.codigo = codigo; return salvar(); }
+      // outro modelo de cartão, com outras questões: o gabarito não serve mais
+      if (prova.versoes.some((v) => Object.values(v.gabarito).some(Boolean)) && !confirm(`Os cartões ${codigo} têm ${novas.length} questões. Trocar o código e apagar os gabaritos desta prova?`)) {
+        e.target.value = prova.codigo;
+        return;
+      }
       prova.codigo = codigo;
-      salvar();
+      prova.pesos = { ...pesosIniciais(novas), ...prova.pesos };
+      for (const v of prova.versoes) v.gabarito = {};
+      const novo = quadroProva(prova, true);
+      el.replaceWith(novo);
+      guardar("provas", prova, novo);
     });
     q(".valor").addEventListener("change", (e) => {
       const n = lerNumero(e.target.value);
@@ -108,7 +138,7 @@ export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo,
     }
 
     const caixaVersoes = q(".versoes");
-    const porVersao = (v) => caixaVersoes.append(quadroVersao(v, salvar));
+    const porVersao = (v) => caixaVersoes.append(quadroVersao(v, linhas, salvar));
     prova.versoes.forEach(porVersao);
     q(".mais").addEventListener("click", () => {
       const v = { nome: nomeVersao(prova.versoes.length), gabarito: {} };
@@ -128,7 +158,7 @@ export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo,
     return el;
   }
 
-  function quadroVersao(versao, salvar) {
+  function quadroVersao(versao, linhas, salvar) {
     const el = document.createElement("details");
     el.className = "versao";
     el.innerHTML = `<summary>Tipo ${esc(versao.nome)} <span class="dados"></span></summary><div class="gabarito"></div>`;
@@ -180,8 +210,8 @@ export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo,
   }
 
   $(".nova-prova").addEventListener("click", async () => {
-    const livre = provas.some((p) => p.codigo === codigoPadrao) ? "" : codigoPadrao;
-    const prova = { nome: "Nova prova", codigo: livre, valor: 4, pesos: pesosIniciais(linhas), versoes: [{ nome: "A", gabarito: {} }] };
+    const livre = CODIGOS.find((c) => !provas.some((p) => p.codigo === c)) ?? "";
+    const prova = { nome: "Nova prova", codigo: livre, valor: 4, pesos: pesosIniciais(questoesDe(livre)), versoes: [{ nome: "A", gabarito: {} }] };
     provas.push(prova);
     const el = quadroProva(prova, true);
     $(".provas").append(el);
@@ -234,13 +264,16 @@ export async function abrirCadastro({ caixa, linhas, codigoPadrao, criarExemplo,
 
   $(".exemplo button").addEventListener("click", async (e) => {
     e.target.disabled = true;
-    const { turma, prova } = criarExemplo();
-    turmas.push(turma); provas.push(prova);
-    const qt = quadroTurma(turma, false), qp = quadroProva(prova, true);
-    $(".turmas").append(qt); $(".provas").append(qp);
+    const { turma, alunos, provas: novas, nova } = faltaNoExemplo();
+    if (nova) turmas.push(turma);
+    else turma.alunos = [...turma.alunos, ...alunos];
+    const qt = quadroTurma(turma, false);
+    if (nova) $(".turmas").append(qt);
+    else $(".turmas").children[turmas.indexOf(turma)].replaceWith(qt);
+    const quadrosNovos = novas.map((p) => { provas.push(p); const el = quadroProva(p, false); $(".provas").append(el); return el; });
     mostrarExemplo();
     await guardar("turmas", turma, qt);
-    await guardar("provas", prova, qp);
+    for (const [k, p] of novas.entries()) await guardar("provas", p, quadrosNovos[k]);
     e.target.disabled = false;
   });
 

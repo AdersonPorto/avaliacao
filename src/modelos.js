@@ -19,6 +19,10 @@ export function layoutDoModelo(codigo, { versoes = VERSOES_PADRAO, versoesNoFim 
 
 export const layoutT001 = (versoes) => layoutDoModelo("T001", { versoes });
 
+/** Questões da prova que tem este código. */
+export const questoesDe = (codigo) => layoutDoModelo(codigo).linhas;
+export const CODIGOS = Object.keys(QUESTOES);
+
 /** Planta do cartão que tem este QR Code (a comum, se o QR Code não for nosso). */
 export function layoutDoQR(qr) {
   const q = separarQR(qr);
