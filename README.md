@@ -19,7 +19,8 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `src/nota.js` — regras da nota: pontos por formato de questão, valor da prova e gabarito de cada tipo de prova (A a Z).
 - `src/revisao.js` e `web/revisao.js` — revisão das dúvidas: o professor confirma ou corrige as marcas lidas com aviso, e a
   nota só deixa de ser provisória depois disso. O que o leitor leu fica guardado ao lado da decisão.
-- `src/qr.js` — o texto do QR Code, que também diz quantos tipos de prova o cartão tem. `src/modelo-t001.js` monta a planta.
+- `src/qr.js` — o texto do QR Code, que também diz quantos tipos de prova o cartão tem. `src/modelos.js` guarda os modelos: T001 (30 questões) e T040 (40 questões).
+- `ferramentas/gerar-lote4.js` — gera o lote 4 (tipo de prova no final e 40 questões), em `testes/lote4/`.
 - `web/cadastro.js` e `web/notas.js` — telas de turmas, provas e notas. O cadastro fica no aparelho (`web/banco.js`), como as leituras.
 - `ferramentas/gerar-lote3.js` — gera o lote 3 (4 cartões com tipos de prova de A a H e a nota esperada), em `testes/lote3/`.
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).

@@ -4,9 +4,10 @@
 import { calcularNota, leiturasDivergem } from "../src/nota.js";
 import { pendentesDe, valoresFinais } from "../src/revisao.js";
 import { separarQR } from "../src/qr.js";
+import { questoesDe } from "../src/modelos.js";
 import { esc, comVirgula } from "./texto.js";
 
-export function criarTelaNotas({ caixa, linhas, cadastro, leituras, revisar }) {
+export function criarTelaNotas({ caixa, cadastro, leituras, revisar }) {
   let prova = null, turma = null; // escolhas, mantidas enquanto a página está aberta
 
   return function mostrar() {
@@ -29,7 +30,7 @@ export function criarTelaNotas({ caixa, linhas, cadastro, leituras, revisar }) {
     const linha = (nome, lista) => {
       if (!lista) return { html: `<tr class="falta"><td>${esc(nome)}</td><td>—</td><td>—</td><td>—</td><td>sem cartão lido</td></tr>` };
       const ultima = lista.at(-1);
-      const r = calcularNota(ultima, prova, linhas);
+      const r = calcularNota(ultima, prova, questoesDe(prova.codigo));
       const obs = [];
       if (r.nota === null) obs.push(r.motivo);
       const duvidas = pendentesDe(ultima).length;

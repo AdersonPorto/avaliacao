@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { calcularNota, nomeVersao, lerListaAlunos, leiturasDivergem, pesosIniciais } from "../src/nota.js";
 import { colunasDe, duvidasDe, juntarColunas, leiturasQueValem, pendentesDe, porExtenso } from "../src/revisao.js";
 import { conteudoQR, separarQR } from "../src/qr.js";
-import { layoutT001 } from "../src/modelo-t001.js";
+import { layoutDoModelo, layoutDoQR, layoutT001 } from "../src/modelos.js";
 
 const { linhas } = JSON.parse(readFileSync(new URL("./layout_T001.json", import.meta.url)));
 const certa = (l, k = 0) => (l.tipo === "numero" ? "007" : l.letras[(l.questao + k) % l.letras.length]);
@@ -57,7 +57,7 @@ test("lista de alunos: planilha, ponto e vírgula, homônimos e erros", () => {
 });
 
 test("QR Code e leituras repetidas", () => {
-  assert.deepEqual(separarQR("QG1|T001|90101"), { avaliacao: "T001", aluno: "90101", versoes: "ABCD" });
+  assert.deepEqual(separarQR("QG1|T001|90101"), { avaliacao: "T001", aluno: "90101", versoes: "ABCD", versoesNoFim: false });
   for (const versoes of ["AB", "ABCD", "ABCDEFGH", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]) {
     const qr = conteudoQR({ avaliacao: "T001", aluno: "1", versoes });
     assert.equal(separarQR(qr).versoes, versoes);
@@ -123,4 +123,21 @@ test("revisão: colunas do tipo B", () => {
   assert.deepEqual(["007", "_07", ""].map((r) => juntarColunas(colunasDe(r))), ["007", "_07", ""]);
   assert.equal(porExtenso("_07", true), "?07 (centena vazia)");
   assert.equal(porExtenso("AB"), "A e B");
+});
+
+test("tipo de prova no final, com 30 e 40 questões: tudo separado e dentro do cartão", () => {
+  for (const codigo of ["T001", "T040"]) {
+    for (let n = 1; n <= 26; n++) {
+      const versoes = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".slice(0, n);
+      const l = layoutDoModelo(codigo, { versoes, versoesNoFim: true });
+      const tipos = l.bolinhas.filter((b) => b.questao === "versao");
+      assert.equal(tipos.length, n);
+      assert.ok(tipos.every((b) => l.bolinhas.filter((x) => x.coluna).every((x) => b.v > x.v)));
+      assert.ok(l.versao.v + l.versao.altura <= 124 && l.versao.u + l.versao.largura <= 176);
+      l.bolinhas.forEach((a, i) => l.bolinhas.slice(i + 1).forEach((b) => assert.ok(Math.hypot(a.u - b.u, a.v - b.v) > 5)));
+      const qr = conteudoQR({ avaliacao: codigo, aluno: "90301", versoes, versoesNoFim: true });
+      assert.equal(qr.length, 14);
+      assert.equal(layoutDoQR(qr), l);
+    }
+  }
 });
