@@ -9,3 +9,32 @@ export function lerNumero(texto) {
   const t = texto.trim().replace(",", ".");
   return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
 }
+
+/**
+ * Os campos "Prova" e "Turma". "escolha" = { prova, turma } é corrigida se algo foi
+ * apagado e mudada pelo toque; aoMudar redesenha a tela. Sem prova ou turma, devolve null.
+ */
+export function criarEscolha({ provas, turmas }, escolha, aoMudar) {
+  if (!provas.length || !turmas.length) return null;
+  if (!provas.includes(escolha.prova)) escolha.prova = provas[0];
+  if (!turmas.includes(escolha.turma)) escolha.turma = turmas[0];
+  const el = document.createElement("div");
+  el.className = "campos";
+  for (const [rotulo, chave, lista] of [["Prova", "prova", provas], ["Turma", "turma", turmas]]) {
+    const campo = document.createElement("label");
+    campo.innerHTML = `${rotulo}<select>${lista.map((x, i) => `<option value="${i}"${x === escolha[chave] ? " selected" : ""}>${esc(x.nome || "sem nome")}</option>`).join("")}</select>`;
+    campo.firstElementChild.addEventListener("change", (e) => { escolha[chave] = lista[e.target.value]; aoMudar(); });
+    el.append(campo);
+  }
+  return el;
+}
+
+/** Baixa um texto como arquivo. Ele é feito no próprio aparelho: nada é enviado. */
+export function baixar(nome, texto) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([texto], { type: "text/csv;charset=utf-8" }));
+  // sem acentos nem símbolos: com eles, o navegador pode trocar o nome por "download"
+  a.download = nome.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "_");
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}

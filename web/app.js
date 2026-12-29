@@ -5,6 +5,7 @@ import { abrirCamera } from "./camera.js";
 import { carregarLeituras, guardarLeitura, guardarRevisao, apagarLeitura, apagarTodas } from "./guardar.js";
 import { abrirCadastro } from "./cadastro.js";
 import { criarTelaNotas } from "./notas.js";
+import { criarTelaRelatorios } from "./relatorios.js";
 import { criarTelaRevisao } from "./revisao.js";
 import { esc, comVirgula } from "./texto.js";
 import { calcularNota } from "../src/nota.js";
@@ -14,7 +15,7 @@ import { CODIGOS, layoutT001, layoutDoQR, questoesDe } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "29/12/2026, 2";
+const VERSAO = "29/12/2026, 3";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001(); // o cartão comum; o de cada leitura vem do QR Code (layoutDoQR)
@@ -388,15 +389,16 @@ function atualizarResumo() {
 
 const rotulo = (q) => (q === "versao" ? "Tipo de prova" : /^\d+$/.test(String(q)) ? `Questão ${q}` : String(q));
 
-// ---------- Telas: Cartões, Dúvidas, Turmas e provas, Notas ----------
+// ---------- Telas: Cartões, Dúvidas, Turmas e provas, Notas, Relatórios ----------
 const abas = [...document.querySelectorAll("nav [data-tela]")];
-let mostrarNotas = () => {};
+let mostrarNotas = () => {}, mostrarRelatorios = () => {};
 function abrirTela(tela) {
   for (const a of abas) {
     a.setAttribute("aria-pressed", a.dataset.tela === tela);
     document.getElementById(a.dataset.tela).hidden = a.dataset.tela !== tela;
   }
   if (tela === "tela-notas") mostrarNotas();
+  if (tela === "tela-relatorios") mostrarRelatorios();
   if (tela === "tela-revisao") telaRevisao.mostrar();
 }
 for (const aba of abas) aba.addEventListener("click", () => abrirTela(aba.dataset.tela));
@@ -428,9 +430,11 @@ try {
     caixa: document.getElementById("tela-cadastro"), criarExemplo,
     aoMudar: () => { for (const l of leituras) mostrarNota(l); },
   });
-  mostrarNotas = criarTelaNotas({ caixa: document.getElementById("tela-notas"), cadastro, leituras, revisar });
+  const escolha = { prova: null, turma: null }; // a mesma nas duas telas, enquanto a página está aberta
+  mostrarNotas = criarTelaNotas({ caixa: document.getElementById("tela-notas"), cadastro, leituras, revisar, escolha });
+  mostrarRelatorios = criarTelaRelatorios({ caixa: document.getElementById("tela-relatorios"), cadastro, leituras, escolha, irParaNotas: () => abrirTela("tela-notas") });
 } catch (e) {
-  for (const id of ["tela-cadastro", "tela-notas"]) document.getElementById(id).textContent = `Este navegador não deixou abrir o cadastro (${e.message || e.name}).`;
+  for (const id of ["tela-cadastro", "tela-notas", "tela-relatorios"]) document.getElementById(id).textContent = `Este navegador não deixou abrir o cadastro (${e.message || e.name}).`;
 }
 
 // leituras de antes: voltam para a tela ao abrir a página
