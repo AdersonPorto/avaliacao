@@ -21,7 +21,6 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
   nota só deixa de ser provisória depois disso. O que o leitor leu fica guardado ao lado da decisão.
 - `src/qr.js` — o texto do QR Code, que também diz quantos tipos de prova o cartão tem. `src/modelos.js` guarda os modelos: T001 (30 questões) e T040 (40 questões).
 - `ferramentas/gerar-lote4.js` — gera o lote 4 (tipo de prova no final e 40 questões), em `testes/lote4/`.
-- `ferramentas/gerar-lote4.js` — gera o lote 4 (tipo de prova no final e 40 questões), em `testes/lote4/`.
 - `web/cadastro.js` e `web/notas.js` — telas de turmas, provas e notas. O cadastro fica no aparelho (`web/banco.js`), como as leituras.
 - `ferramentas/gerar-lote3.js` — gera o lote 3 (4 cartões com tipos de prova de A a H e a nota esperada), em `testes/lote3/`.
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
