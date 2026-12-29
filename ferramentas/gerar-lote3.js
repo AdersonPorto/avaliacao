@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { jsPDF } from "jspdf";
 import { FORMATO_MEIO_A4 } from "../src/layout.js";
-import { layoutT001 } from "../src/modelo-t001.js";
+import { layoutT001 } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 import { calcularNota } from "../src/nota.js";
 import { conteudoQR } from "../src/qr.js";

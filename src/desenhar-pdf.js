@@ -44,7 +44,7 @@ export function desenharCartao(doc, layout, origem, dados) {
   doc.text("Preencha toda a bolinha com caneta azul ou preta.", ...P(8, 23));
 
   // QR Code
-  desenharQR(doc, conteudoQR({ ...dados, versoes: layout.bolinhas.filter((b) => b.questao === "versao").map((b) => b.valor).join("") || undefined }), ...P(layout.qr.u, layout.qr.v), layout.qr.tamanho);
+  desenharQR(doc, conteudoQR({ ...dados, versoes: layout.bolinhas.filter((b) => b.questao === "versao").map((b) => b.valor).join("") || undefined, versoesNoFim: dados.versoesNoFim }), ...P(layout.qr.u, layout.qr.v), layout.qr.tamanho);
 
   // Linhas de questões
   for (const linha of layout.linhas) {

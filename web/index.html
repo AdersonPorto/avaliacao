@@ -143,7 +143,7 @@
   // O navegador guarda os arquivos por alguns minutos e, logo depois de uma
   // publicação, abriria o leitor antigo. Aqui cada arquivo é conferido com o site
   // antes de abrir (só baixa de novo o que mudou). Sem internet, segue com o guardado.
-  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "revisao.js", "texto.js", ...["nota", "revisao", "qr", "layout", "modelo-t001", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
+  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "revisao.js", "texto.js", ...["nota", "revisao", "qr", "layout", "modelos", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
   await Promise.all(arquivos.map((a) => fetch(a, { cache: "no-cache" }).then((r) => r.arrayBuffer()).catch(() => {})));
   await import("./app.js");
 </script>

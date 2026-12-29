@@ -10,7 +10,7 @@ import { esc, comVirgula } from "./texto.js";
 import { calcularNota } from "../src/nota.js";
 import { duvidasDe, leiturasQueValem, pendentesDe, porExtenso, valoresFinais } from "../src/revisao.js";
 import { separarQR } from "../src/qr.js";
-import { layoutT001, layoutDoQR } from "../src/modelo-t001.js";
+import { layoutT001, layoutDoQR } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação

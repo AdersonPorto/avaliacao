@@ -46,6 +46,7 @@ const POR_LINHA = 4; // tipos de prova em cada linha do campo
  * modelo = {
  *   codigo: "T001",
  *   versoes: "ABCD", "ABCDEFGH"... de A a Z (ou "" para não ter campo de versão),
+ *   versoesNoFim: true (opcional: o campo de versão fica depois dos blocos do tipo B),
  *   questoes: [ { n: 1, tipo: "letras", letras: "CE" }, { n: 29, tipo: "numero" }, ... ]
  * }
  *
@@ -122,29 +123,36 @@ export function calcularLayout(modelo, formato = FORMATO_MEIO_A4) {
   }
 
   // 2) Campo de versão da prova ("Tipo de prova"), embaixo da última coluna
+  // (nos cartões com versoesNoFim, ele vem depois dos blocos do tipo B: ver o passo 4)
   let uLivre = fimUltimaColuna;
-  if (modelo.versoes) {
-    const vVersao = M.topoGrade + alturaUltimaColuna * M.alturaLinha + 6;
-    const uVersao = colunas.length ? layout.linhas.at(-1).u : 8;
-    // quatro por linha: mais tipos de prova só aumentam a altura do campo
-    const larguraCaixa = Math.min(POR_LINHA, modelo.versoes.length) * M.passoBolinha + 4;
-    const alturaCaixa = 8 + (Math.ceil(modelo.versoes.length / POR_LINHA) - 1) * M.alturaLinha;
-    if (vVersao + alturaCaixa > M.baseGrade + 2) {
-      // sem espaço embaixo: vai para a direita da grade
-      layout.versao = { u: fimUltimaColuna, v: M.topoGrade, largura: larguraCaixa, altura: alturaCaixa };
-      uLivre = fimUltimaColuna + larguraCaixa + M.folgaColunas;
-    } else {
-      layout.versao = { u: uVersao, v: vVersao, largura: larguraCaixa, altura: alturaCaixa };
-      uLivre = Math.max(fimUltimaColuna, uVersao + larguraCaixa + M.folgaColunas);
-    }
+  const campoVersao = (porLinha) => ({
+    largura: Math.min(porLinha, modelo.versoes.length) * M.passoBolinha + 4,
+    altura: 8 + (Math.ceil(modelo.versoes.length / porLinha) - 1) * M.alturaLinha,
+  });
+  const porVersao = (u, v, porLinha) => {
+    layout.versao = { u, v, ...campoVersao(porLinha) };
     [...modelo.versoes].forEach((letra, k) => {
       layout.bolinhas.push({
         questao: "versao",
         valor: letra,
-        u: layout.versao.u + 2 + M.raioBolinha + (k % POR_LINHA) * M.passoBolinha,
-        v: layout.versao.v + 4 + Math.floor(k / POR_LINHA) * M.alturaLinha,
+        u: u + 2 + M.raioBolinha + (k % porLinha) * M.passoBolinha,
+        v: v + 4 + Math.floor(k / porLinha) * M.alturaLinha,
       });
     });
+  };
+  if (modelo.versoes && !modelo.versoesNoFim) {
+    const vVersao = M.topoGrade + alturaUltimaColuna * M.alturaLinha + 6;
+    const uVersao = colunas.length ? layout.linhas.at(-1).u : 8;
+    // quatro por linha: mais tipos de prova só aumentam a altura do campo
+    const { largura, altura } = campoVersao(POR_LINHA);
+    if (vVersao + altura > M.baseGrade + 2) {
+      // sem espaço embaixo: vai para a direita da grade
+      porVersao(fimUltimaColuna, M.topoGrade, POR_LINHA);
+      uLivre = fimUltimaColuna + largura + M.folgaColunas;
+    } else {
+      porVersao(uVersao, vVersao, POR_LINHA);
+      uLivre = Math.max(fimUltimaColuna, uVersao + largura + M.folgaColunas);
+    }
   }
 
   // 3) Blocos do tipo B (centena, dezena, unidade), à direita
@@ -169,6 +177,14 @@ export function calcularLayout(modelo, formato = FORMATO_MEIO_A4) {
     });
     layout.blocosNumericos.push(bloco);
     uBloco += larguraBloco + 3;
+  }
+
+  // 4) "Tipo de prova" no final: embaixo dos blocos do tipo B (ou à direita da grade, se não houver)
+  if (modelo.versoes && modelo.versoesNoFim) {
+    const v = numericas.length ? vBloco + layout.blocosNumericos[0].altura + 4 : M.topoGrade;
+    const porLinha = modelo.versoes.length > 4 * POR_LINHA ? 7 : POR_LINHA; // de 17 a 26 tipos, linhas maiores para caber na altura
+    porVersao(uLivre, v, porLinha);
+    uLivre += layout.versao.largura;
   }
 
   const direita = Math.max(uBloco - 3, uLivre);
