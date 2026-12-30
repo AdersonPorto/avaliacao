@@ -10,8 +10,8 @@ export function criarTelaNotas({ caixa, cadastro, leituras, revisar, escolha, ir
   return function mostrar() {
     const campos = criarEscolha(cadastro, escolha, mostrar);
     if (!campos) {
-      caixa.innerHTML = `<p class="dados">Cadastre uma prova e uma turma em "Turmas e provas" para ver as notas aqui.</p>
-        <p>As notas estão no celular? <button class="ligacao lancar" type="button">Abrir a lista enviada por ele</button></p>`;
+      caixa.innerHTML = `<p class="dados">Cadastre uma prova e uma turma em "Turmas e provas" para ver as notas aqui. As leituras feitas no celular chegam pelo botão "Abrir leituras do celular", em "Ler cartões".</p>
+        <p>Já tem uma lista de notas em CSV? <button class="ligacao lancar" type="button">Abrir a lista</button></p>`;
       caixa.querySelector(".lancar").addEventListener("click", irParaPlanilha);
       return;
     }
@@ -34,7 +34,7 @@ export function criarTelaNotas({ caixa, cadastro, leituras, revisar, escolha, ir
     caixa.innerHTML = `
       <p><b>${lidos} de ${turma.alunos.length}</b> cartões lidos · <b>${notas.length}</b> com nota final${notas.length ? ` · média <b>${comVirgula(notas.reduce((s, x) => s + x, 0) / notas.length)}</b> de ${comVirgula(prova.valor)}` : ""}${pendentes ? ` · <b>${pendentes}</b> para conferir` : ""}</p>
       <div class="botoes-linha"><button class="botao pequeno lancar" type="button">Lançar na planilha</button>
-        <button class="botao secundario pequeno enviar" type="button">Enviar ao computador</button>
+        <button class="botao secundario pequeno enviar" type="button">Enviar lista de notas</button>
         <button class="botao secundario pequeno baixar" type="button">Baixar lista de notas</button>
         <span class="dados">A lista é um CSV, com nomes e notas. Nota provisória fica só na coluna "Situação".</span></div>
       <div class="rolar"><table class="notas"><tr><th>Aluno</th><th>Tipo</th><th>Acertos</th><th>Nota</th><th>Situação</th></tr>${itens.map((s) => linha(s, s.aluno.nome)).join("")}</table></div>

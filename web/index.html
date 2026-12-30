@@ -25,6 +25,12 @@
   .botao { background: var(--destaque); color: #fff; padding: 12px 18px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; border: 0; }
   .botao.secundario { background: transparent; color: var(--destaque); border: 1.5px solid var(--destaque); }
   label.botao input { display: none; }
+  @media (hover: none) and (max-width: 700px) { .so-computador { display: none; } }
+  a.botao { text-decoration: none; }
+  .botao:disabled { opacity: .5; cursor: default; }
+  .alunos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 16px; margin-top: 8px; }
+  .alunos .dados { margin: 0; }
+  #chegada { border: 1.5px solid var(--ok); border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; }
   /* câmera em tela cheia */
   body.com-camera { overflow: hidden; }
   .camera { position: fixed; inset: 0; background: #000; z-index: 10; color: #fff; --ok: #5cc27e; --aviso: #f0a63a; --erro: #ff7a6e; }
@@ -136,20 +142,21 @@
   .passo textarea { font-size: .85rem; white-space: pre; }
   .pedaco { border-top: 1px solid var(--borda); padding: 12px 0; }
   .trocar { display: inline-flex; align-items: center; gap: 8px; padding: 6px 0; }
-  .trocar input { width: 20px; height: 20px; margin: 0; }
+  .trocar input { flex: none; width: 20px; height: 20px; margin: 0; }
   td.erro { color: var(--erro); }
 </style>
 </head>
 <body>
 <header>
   <h1>Leitor de cartões — protótipo</h1>
-  <p>Abra a câmera e mostre os cartões um por um, ou escolha fotos. A leitura acontece neste aparelho: nenhuma imagem sai daqui. As leituras e o cadastro ficam guardados no aparelho até você apagar. Use só dados fictícios.</p>
+  <p>Abra a câmera e mostre os cartões um por um, ou escolha fotos. A leitura acontece neste aparelho: nenhuma imagem sai daqui, a não ser que você toque em "Enviar ao computador". As leituras e o cadastro ficam guardados no aparelho até você apagar. Use só dados fictícios.</p>
   <p>Versão <span id="versao"></span></p>
 </header>
 <nav>
-  <button type="button" data-tela="tela-cartoes" aria-pressed="true">Cartões</button>
+  <button type="button" data-tela="tela-cartoes" aria-pressed="true">Ler cartões</button>
   <button type="button" data-tela="tela-revisao" aria-pressed="false">Dúvidas<span id="quantas-duvidas"></span></button>
   <button type="button" data-tela="tela-cadastro" aria-pressed="false">Turmas e provas</button>
+  <button type="button" data-tela="tela-gerar" aria-pressed="false">Gerar cartões</button>
   <button type="button" data-tela="tela-notas" aria-pressed="false">Notas</button>
   <button type="button" data-tela="tela-relatorios" aria-pressed="false">Relatórios</button>
 </nav>
@@ -160,23 +167,28 @@
     <label class="botao secundario">Escolher fotos<input id="fotos" type="file" accept="image/*" multiple disabled></label>
     <input id="fotos-simuladas" type="file" accept="image/*" multiple hidden>
     <span id="resumo">Abrindo as leituras guardadas…</span>
+    <button id="enviar-leituras" class="botao secundario" type="button" hidden>Enviar ao computador</button>
+    <label class="botao secundario so-computador">Abrir leituras do celular<input id="leituras-do-celular" type="file" accept=".txt,text/plain" disabled></label>
     <button id="apagar-todas" class="apagar" type="button" hidden>Apagar todas</button>
   </div>
   <p id="alerta" role="alert" hidden></p>
+  <p id="chegada" role="status" hidden></p>
   <div id="leituras"></div>
   </section>
   <section id="tela-revisao" hidden></section>
   <section id="tela-cadastro" hidden></section>
+  <section id="tela-gerar" hidden></section>
   <section id="tela-notas" hidden></section>
   <section id="tela-relatorios" hidden></section>
   <section id="tela-planilha" hidden></section>
 </main>
+<script type="importmap">{ "imports": { "qrcode-generator": "./vendor/qrcode.js" } }</script>
 <script src="vendor/jsQR.js"></script>
 <script type="module">
   // O navegador guarda os arquivos por alguns minutos e, logo depois de uma
   // publicação, abriria o leitor antigo. Aqui cada arquivo é conferido com o site
   // antes de abrir (só baixa de novo o que mudou). Sem internet, segue com o guardado.
-  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "notas.js", "relatorios.js", "planilha.js", "revisao.js", "texto.js", ...["nota", "relatorio", "planilha", "revisao", "qr", "layout", "modelos", "exemplo"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
+  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "gerar.js", "enviar.js", "vendor/qrcode.js", "notas.js", "relatorios.js", "planilha.js", "revisao.js", "texto.js", ...["nota", "relatorio", "planilha", "revisao", "qr", "layout", "modelos", "exemplo", "cartoes", "desenhar-pdf", "envio"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
   await Promise.all(arquivos.map((a) => fetch(a, { cache: "no-cache" }).then((r) => r.arrayBuffer()).catch(() => {})));
   await import("./app.js");
 </script>

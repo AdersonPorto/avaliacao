@@ -27,7 +27,13 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `src/planilha.js` e `web/planilha.js` — lançamento na planilha da escola por copiar e colar: o professor cola as linhas da
   planilha, confere os pares e cola de volta só as notas. O andamento fica guardado no aparelho
   por até um dia (a página pode fechar enquanto o professor está na planilha). Nada é enviado.
-  No computador, a mesma tela abre a lista de notas em CSV que o celular manda por "Enviar ao computador".
+  No computador, a mesma tela também abre uma lista de notas em CSV mandada por "Enviar lista de notas".
+- `src/cartoes.js` e `web/gerar.js` — tela "Gerar cartões": o PDF dos cartões de uma turma, dois por folha A4, feito no próprio
+  navegador. O código da prova diz o modelo: `30xx` tem 30 questões e `40xx` tem 40 (`src/modelos.js`), e assim o celular lê
+  o cartão sem ter a prova cadastrada. Código e ID do aluno somam até 9 letras, para o QR Code continuar no tamanho testado.
+- `src/envio.js` e `web/enviar.js` — "Enviar ao computador": um arquivo com as leituras e as imagens dos cartões, que o
+  computador abre em "Abrir leituras do celular". Abrir o mesmo arquivo duas vezes não repete leituras.
+- `web/vendor/` — bibliotecas usadas pela página: jsQR, qrcode-generator e jsPDF (este só é baixado ao gerar cartões).
 - `ferramentas/gerar-lote3.js` — gera o lote 3 (4 cartões com tipos de prova de A a H e a nota esperada), em `testes/lote3/`.
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
 

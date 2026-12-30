@@ -5,6 +5,7 @@ import { conteudoQR } from "./qr.js";
 
 const CINZA_CONTORNO = 110;
 const CINZA_LETRA = 140;
+const LARGURA_TEXTO = 138; // do cabeçalho, em mm: antes do QR Code
 
 export { conteudoQR };
 
@@ -29,13 +30,13 @@ export function desenharCartao(doc, layout, origem, dados) {
   doc.setTextColor(0);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.text(`Avaliação: ${dados.avaliacaoNome}`, ...P(8, 3));
+  doc.text(caber(doc, `Avaliação: ${dados.avaliacaoNome}`, LARGURA_TEXTO, 7), ...P(8, 3));
   doc.setFont("helvetica", "bold");
   doc.setFontSize(13);
-  doc.text(dados.alunoNome, ...P(8, 10.5));
+  doc.text(caber(doc, dados.alunoNome, LARGURA_TEXTO, 9), ...P(8, 10.5));
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(`ID ${dados.aluno}    Turma ${dados.turma}`, ...P(8, 16));
+  doc.text(caber(doc, `ID ${dados.aluno}    Turma ${dados.turma}`, LARGURA_TEXTO, 7), ...P(8, 16));
   doc.setDrawColor(CINZA_CONTORNO);
   doc.setLineWidth(0.2);
   doc.line(...P(8, 19.5), ...P(140, 19.5));
@@ -109,8 +110,17 @@ export function desenharCartao(doc, layout, origem, dados) {
     doc.setTextColor(120);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(6.5);
-    doc.text(dados.rodape, ...P(layout.largura / 2, layout.altura + 1), { align: "center" });
+    doc.text(caber(doc, dados.rodape, layout.largura - 12, 5), ...P(layout.largura / 2, layout.altura + 1), { align: "center" });
   }
+}
+
+/** Um texto comprido diminui de letra até caber; no menor tamanho, é cortado. Nunca chega ao QR Code. */
+function caber(doc, texto, largura, menor) {
+  let tamanho = doc.getFontSize();
+  while (doc.getTextWidth(texto) > largura && tamanho > menor) doc.setFontSize(tamanho = Math.max(menor, tamanho - 0.5));
+  if (doc.getTextWidth(texto) <= largura) return texto;
+  while (doc.getTextWidth(`${texto}...`) > largura) texto = texto.slice(0, -1);
+  return `${texto.trimEnd()}...`;
 }
 
 function bolinha(doc, x, y, rotulo, r) {

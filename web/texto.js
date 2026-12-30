@@ -36,19 +36,19 @@ const nomeSimples = (nome) => nome.normalize("NFKD").replace(/[\u0300-\u036f]/g,
  * Abre a lista de aplicativos do celular para o professor escolher por onde mandar o arquivo.
  * Onde isso não existe, baixa. Devolve "enviado", "cancelado" ou "baixado".
  */
-export async function compartilhar(nome, texto) {
-  const arquivo = new File([texto], nomeSimples(nome), { type: "text/csv" });
+export async function compartilhar(nome, texto, tipo = "text/csv") {
+  const arquivo = new File([texto], nomeSimples(nome), { type: tipo });
   if (navigator.canShare?.({ files: [arquivo] })) {
     try { await navigator.share({ files: [arquivo] }); return "enviado"; } catch (e) { if (e.name === "AbortError") return "cancelado"; }
   }
-  baixar(nome, texto);
+  baixar(nome, texto, tipo);
   return "baixado";
 }
 
-/** Baixa um texto como arquivo. Ele é feito no próprio aparelho: nada é enviado. */
-export function baixar(nome, texto) {
+/** Baixa um texto (ou o conteúdo de um PDF) como arquivo. Ele é feito no próprio aparelho: nada é enviado. */
+export function baixar(nome, texto, tipo = "text/csv") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([texto], { type: "text/csv;charset=utf-8" }));
+  a.href = URL.createObjectURL(new Blob([texto], { type: typeof texto === "string" ? `${tipo};charset=utf-8` : tipo }));
   a.download = nomeSimples(nome);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
