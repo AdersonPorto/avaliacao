@@ -14,17 +14,42 @@ export function numeroDaCelula(s) {
 /** Letra da coluna na planilha: 0 → A, 26 → AA. */
 export const letraDaColuna = (i) => (i >= 26 ? letraDaColuna(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
 
-/** Texto copiado de uma planilha → linhas de células. Células com quebra de linha vêm entre aspas. */
-export function separarCelulas(texto) {
+/** Texto copiado de uma planilha (ou CSV, com ";") → linhas de células. Células com quebra de linha vêm entre aspas. */
+export function separarCelulas(texto, sep = "\t") {
   const linhas = [[]];
-  const re = /(?:"((?:[^"]|"")*)"(?=\t|\r?\n|$)|([^\t\r\n]*))(\t|\r?\n|$)/gy;
+  const re = new RegExp(`(?:"((?:[^"]|"")*)"(?=${sep}|\\r?\\n|$)|([^${sep}\\r\\n]*))(${sep}|\\r?\\n|$)`, "gy");
   for (let m; re.lastIndex <= texto.length && (m = re.exec(texto)); ) {
     linhas.at(-1).push((m[1] !== undefined ? m[1].replaceAll('""', '"') : m[2]).trim());
     if (m[3] === "") break;
-    if (m[3] !== "\t") linhas.push([]);
+    if (m[3] !== sep) linhas.push([]);
   }
   while (linhas.length && linhas.at(-1).every((c) => !c)) linhas.pop();
   return linhas;
+}
+
+/**
+ * Lê a lista de notas que a tela "Notas" baixa (tabelaDeNotas, em relatorio.js), para lançar em outro
+ * aparelho. Devolve { erro } ou { prova, turma, situacoes }, com o que conferirPlanilha usa de cada aluno.
+ */
+export function lerListaDeNotas(texto) {
+  const [titulos = [], ...linhas] = separarCelulas(texto.replace(/^\uFEFF/, ""), ";");
+  const col = Object.fromEntries(["ID", "Aluno", "Turma", "Prova", "Nota", "Vale", "Situação", "Chamada"].map((t) => [t, titulos.indexOf(t)]));
+  if (Object.entries(col).some(([t, i]) => i < 0 && t !== "Chamada")) return { erro: `Este arquivo não é a lista de notas do leitor. No celular, use "Enviar ao computador", na tela "Notas".` };
+  if (!linhas.length) return { erro: "A lista de notas está vazia." };
+  const vistos = new Set(), situacoes = [];
+  for (const [i, l] of linhas.entries()) {
+    const ver = (t) => (l[col[t]] ?? "").replace(/^'(?=[=+\-@])/, ""); // o apóstrofo que protege de fórmulas
+    const id = ver("ID"), nota = numeroDaCelula(ver("Nota")), situacao = ver("Situação");
+    if (!id || !ver("Aluno") || vistos.has(id) || (ver("Nota") && (nota === null || nota > numeroDaCelula(ver("Vale")))) || ver("Turma") !== (linhas[0][col.Turma] ?? "") || ver("Prova") !== (linhas[0][col.Prova] ?? ""))
+      return { erro: `A lista de notas foi alterada ou está incompleta (linha ${i + 2}). Envie de novo pelo celular.` };
+    vistos.add(id);
+    const final = nota !== null;
+    situacoes.push({
+      aluno: { id, nome: ver("Aluno"), ...(ver("Chamada") && { chamada: ver("Chamada") }) },
+      lida: final || situacao !== "sem cartão lido", final, provisoria: false, r: { nota }, obs: situacao === "nota final" ? [] : [situacao],
+    });
+  }
+  return { prova: linhas[0][col.Prova], turma: linhas[0][col.Turma], situacoes };
 }
 
 const ehNumeroDeLinha = (l) => l.length > 0 && /^\d+$/.test(l[0]) && l.slice(1).every((c) => !c);

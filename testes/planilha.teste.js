@@ -1,8 +1,9 @@
 // Testes do lançamento na planilha. Uso: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
-import { conferirDepois, conferirPlanilha, lerPlanilha, letraDaColuna, pedacosParaColar, separarCelulas } from "../src/planilha.js";
+import { conferirDepois, conferirPlanilha, lerListaDeNotas, lerPlanilha, letraDaColuna, pedacosParaColar, separarCelulas } from "../src/planilha.js";
 import { lerListaAlunos } from "../src/nota.js";
+import { paraCSV, tabelaDeNotas } from "../src/relatorio.js";
 
 const sit = (nome, nota, mais = {}) => ({ aluno: { id: nome, nome, ...(mais.chamada && { chamada: mais.chamada }) }, lida: true, final: true, provisoria: false, obs: [], r: { nota }, ...mais });
 const folha = (...linhas) => ["N\tALUNO\tPROJETO\tMULTI", ...linhas].join("\n");
@@ -120,4 +121,26 @@ test("linhas escondidas separam as partes; números que não se encaixam dão er
 test("aluno sem nome no fim da lista não é confundido com número de linha", () => {
   const p = lerPlanilha(folha("1\tA\t\t", "2\t\t\t", "3\t\t\t"));
   assert.deepEqual([p.linhas.length, p.numeros], [4, [1, 2, 3, 4]]);
+});
+
+test("lista de notas do celular: ida e volta do CSV", () => {
+  const turma = { nome: "7º Z; tarde" }, prova = { nome: "Prova 1", valor: 4 };
+  const comTudo = (s) => ({ ...s, versao: "A", r: { nota: s.r?.nota ?? null, acertos: 1, total: 2 } });
+  const situacoes = [
+    comTudo(sit("Ana", 3.84, { chamada: "7" })), comTudo(sit("Beto", 0)), { aluno: { id: "c", nome: "Caio" }, lida: false },
+    comTudo(sit("Davi", 2, { final: false, provisoria: true, duvidas: 1 })), comTudo(sit("Eva", 1, { obs: ["2 leituras diferentes; vale a última"] })),
+  ];
+  const csv = paraCSV(tabelaDeNotas(situacoes, turma, prova));
+  const r = lerListaDeNotas(csv);
+  assert.deepEqual([r.prova, r.turma], ["Prova 1", "7º Z; tarde"]);
+  assert.deepEqual(r.situacoes.map((s) => [s.aluno.nome, s.lida, s.final, s.r.nota]), [["Ana", true, true, 3.84], ["Beto", true, true, 0], ["Caio", false, false, null], ["Davi", true, false, null], ["Eva", true, true, 1]]);
+  assert.equal(r.situacoes[0].aluno.chamada, "7");
+  // a conferência dá o mesmo resultado que no celular
+  const texto = folha("7\tANA\t\t", "1\tBETO\t\t", "2\tCAIO\t\t", "3\tDAVI\t\t", "4\tEVA\t\t");
+  const resumo = (x) => x.itens.map((i) => [i.estado, i.nota]);
+  assert.deepEqual(resumo(conferir(texto, r.situacoes)), resumo(conferir(texto, situacoes)));
+  assert.match(conferir(texto, r.situacoes).itens[3].motivo, /provisória/);
+  assert.match(lerListaDeNotas("a;b\n1;2").erro, /não é a lista/);
+  assert.match(lerListaDeNotas(csv.replace("3,84", "384")).erro, /linha 2/);
+  assert.match(lerListaDeNotas(csv.replace("Beto;", ";")).erro, /linha 3/);
 });

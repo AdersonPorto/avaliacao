@@ -114,14 +114,14 @@ const duvidasPorExtenso = (n) => `${n} ${n === 1 ? "dúvida" : "dúvidas"}`;
 export function tabelaDeNotas(situacoes, turma, prova) {
   const nota = (n) => n.toFixed(2).replace(".", ",");
   return [
-    ["ID", "Aluno", "Turma", "Prova", "Tipo de prova", "Acertos", "Questões", "Nota", "Vale", "Situação"],
+    ["ID", "Aluno", "Turma", "Prova", "Tipo de prova", "Acertos", "Questões", "Nota", "Vale", "Situação", "Chamada"],
     ...situacoes.map((s) => {
       const inicio = [s.aluno.id, s.aluno.nome, turma.nome, prova.nome];
-      if (!s.lida) return [...inicio, "", "", "", "", prova.valor, "sem cartão lido"];
+      if (!s.lida) return [...inicio, "", "", "", "", prova.valor, "sem cartão lido", s.aluno.chamada ?? ""];
       const obs = [...s.obs];
       if (s.provisoria) obs.unshift(`nota provisória ${nota(s.r.nota)}: falta revisar ${duvidasPorExtenso(s.duvidas)}`);
       const com = s.r.nota !== null;
-      return [...inicio, s.versao, com ? s.r.acertos : "", com ? s.r.total : "", s.final ? s.r.nota : "", prova.valor, obs.join("; ") || "nota final"];
+      return [...inicio, s.versao, com ? s.r.acertos : "", com ? s.r.total : "", s.final ? s.r.nota : "", prova.valor, obs.join("; ") || "nota final", s.aluno.chamada ?? ""];
     }),
   ];
 }

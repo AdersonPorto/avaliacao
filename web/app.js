@@ -16,7 +16,7 @@ import { CODIGOS, layoutT001, layoutDoQR, questoesDe } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "30/12/2026, 1";
+const VERSAO = "30/12/2026, 2";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001(); // o cartão comum; o de cada leitura vem do QR Code (layoutDoQR)
@@ -392,12 +392,13 @@ const rotulo = (q) => (q === "versao" ? "Tipo de prova" : /^\d+$/.test(String(q)
 
 // ---------- Telas: Cartões, Dúvidas, Turmas e provas, Notas, Relatórios ----------
 const abas = [...document.querySelectorAll("nav [data-tela]")];
-let mostrarNotas = () => {}, mostrarRelatorios = () => {}, mostrarPlanilha = () => {};
+let mostrarNotas = () => {}, mostrarRelatorios = () => {}, telaPlanilha = null;
 function abrirTela(tela) {
   // a tela da planilha não tem botão próprio: abre pela de notas
   for (const a of abas) a.setAttribute("aria-pressed", a.dataset.tela === (tela === "tela-planilha" ? "tela-notas" : tela));
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== tela;
-  if (tela === "tela-planilha") mostrarPlanilha();
+  if (tela === "tela-planilha") telaPlanilha?.mostrar();
+  else telaPlanilha?.sair();
   if (tela === "tela-notas") mostrarNotas();
   if (tela === "tela-relatorios") mostrarRelatorios();
   if (tela === "tela-revisao") telaRevisao.mostrar();
@@ -434,7 +435,7 @@ try {
   const escolha = { prova: null, turma: null }; // a mesma nas duas telas, enquanto a página está aberta
   mostrarNotas = criarTelaNotas({ caixa: document.getElementById("tela-notas"), cadastro, leituras, revisar, escolha, irParaPlanilha: () => { abrirTela("tela-planilha"); scrollTo(0, 0); } });
   mostrarRelatorios = criarTelaRelatorios({ caixa: document.getElementById("tela-relatorios"), cadastro, leituras, escolha, irParaNotas: () => abrirTela("tela-notas") });
-  mostrarPlanilha = criarTelaPlanilha({ caixa: document.getElementById("tela-planilha"), cadastro, leituras, escolha, irParaNotas: () => abrirTela("tela-notas") });
+  telaPlanilha = criarTelaPlanilha({ caixa: document.getElementById("tela-planilha"), cadastro, leituras, escolha, irParaNotas: () => abrirTela("tela-notas") });
 } catch (e) {
   for (const id of ["tela-cadastro", "tela-notas", "tela-relatorios", "tela-planilha"]) document.getElementById(id).textContent = `Este navegador não deixou abrir o cadastro (${e.message || e.name}).`;
 }
@@ -444,6 +445,12 @@ try {
   for (const l of await carregarLeituras()) incluir(l, false);
 } catch (e) {
   avisarFalha(`Este navegador não deixou abrir as leituras guardadas (${e.message || e.name}). O que for lido agora pode se perder ao recarregar.`);
+}
+
+// se a página fechou no meio de um lançamento na planilha, volta ao mesmo ponto
+if (telaPlanilha?.retomar()) {
+  abrirTela("tela-planilha");
+  telaPlanilha.irAoPonto();
 }
 atualizarResumo();
 document.getElementById("abrir-camera").disabled = entrada.disabled = false;

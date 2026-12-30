@@ -25,7 +25,9 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
 - `src/relatorio.js` e `web/relatorios.js` — relatórios da turma: acertos, erros e brancos de cada questão, alternativas marcadas
   em cada tipo de prova e a lista de notas em CSV. Respostas com dúvida pendente ficam fora das porcentagens.
 - `src/planilha.js` e `web/planilha.js` — lançamento na planilha da escola por copiar e colar: o professor cola as linhas da
-  planilha, confere os pares e cola de volta só as notas. Os dados colados não são guardados nem enviados.
+  planilha, confere os pares e cola de volta só as notas. O andamento fica guardado no aparelho
+  por até um dia (a página pode fechar enquanto o professor está na planilha). Nada é enviado.
+  No computador, a mesma tela abre a lista de notas em CSV que o celular manda por "Enviar ao computador".
 - `ferramentas/gerar-lote3.js` — gera o lote 3 (4 cartões com tipos de prova de A a H e a nota esperada), em `testes/lote3/`.
 - `testes/preenchimento_real.json` — questões em que o papel ficou diferente do roteiro (vale o papel).
 
