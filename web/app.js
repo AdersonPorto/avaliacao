@@ -16,7 +16,7 @@ import { CODIGOS, layoutT001, layoutDoQR, questoesDe } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "29/12/2026, 4";
+const VERSAO = "30/12/2026, 1";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001(); // o cartão comum; o de cada leitura vem do QR Code (layoutDoQR)

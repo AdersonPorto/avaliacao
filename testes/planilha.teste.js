@@ -88,3 +88,36 @@ test("lista de alunos com a chamada, que é opcional", () => {
   assert.deepEqual(r.alunos.slice(0, 3), [{ id: "1", nome: "Ana Lima", chamada: "7" }, { id: "2", nome: "Beto", chamada: "12" }, { id: "3", nome: "Caio" }]);
   assert.match(r.erros[0], /chamada 7/);
 });
+
+// Como o aplicativo do celular copia (vídeo de 30/12/2026): antes de cada linha, outra só com o número dela.
+const doCelular = (texto, { primeiro = false, de = 1 } = {}) => texto.split("\n").flatMap((l, i) => (i || primeiro ? [String(i + de), l] : [l])).join("\n");
+
+test("cópia do aplicativo do celular: mesmo resultado que a do computador", () => {
+  const texto = folha("2\tA\t1.4\t\t0", "3\tB\t3,4\t\t0", "4\tC\t2\t3,4\t0", "5\tD\t\t\t0", "", "7\tE\t\t\t0");
+  const situacoes = [sit("A", 1), sit("B", 2), sit("C", 3), sit("D", 4), sit("E", 0.5)];
+  const pc = conferir(texto, situacoes);
+  for (const copia of [doCelular(texto), doCelular(texto, { primeiro: true }), doCelular(texto).replaceAll("\n", "\r\n"), doCelular(texto) + "\n8\n\n9"]) {
+    const r = conferir(copia, situacoes);
+    assert.deepEqual(r.p, pc.p);
+    assert.deepEqual(pedacosParaColar(r.p, 3, r.itens), pedacosParaColar(pc.p, 3, pc.itens));
+  }
+  assert.deepEqual(pedacosParaColar(pc.p, 3, pc.itens).map((x) => [pc.p.numeros[x.inicio], x.celulas]), [[2, ["1,00", "2,00"]], [5, ["4,00", "", "0,50"]]]);
+  const depois = lerPlanilha(doCelular(folha("2\tA\t1.4\t1,00\t0", "3\tB\t3,4\t2,00\t0", "4\tC\t2\t3,4\t0", "5\tD\t\t4,00\t0", "", "7\tE\t\t0,50\t0")));
+  assert.deepEqual(conferirDepois(pc.p, depois, 3, pc.itens), { certas: 4, erradas: [], mudaram: [] });
+});
+
+test("com os números das linhas, a célula certa não depende de copiar desde a A1", () => {
+  const r = conferir(doCelular(folha("2\tA\t\t"), { de: 4 }), [sit("A", 1)]);
+  assert.deepEqual(r.p.numeros, [4, 5]);
+});
+
+test("linhas escondidas separam as partes; números que não se encaixam dão erro", () => {
+  const r = conferir("N\tALUNO\tP\tMULTI\n2\n1\tA\t\t\n5\n4\tB\t\t", [sit("A", 1), sit("B", 2)]);
+  assert.deepEqual(pedacosParaColar(r.p, 3, r.itens).map((x) => [r.p.numeros[x.inicio], x.celulas]), [[2, ["1,00"]], [5, ["2,00"]]]);
+  assert.match(lerPlanilha("N\tALUNO\tMULTI\n2\n1\tA\t\n3\n4\n2\tB\t\n5\n3\tC\t").erro, /números de linha/);
+});
+
+test("aluno sem nome no fim da lista não é confundido com número de linha", () => {
+  const p = lerPlanilha(folha("1\tA\t\t", "2\t\t\t", "3\t\t\t"));
+  assert.deepEqual([p.linhas.length, p.numeros], [4, [1, 2, 3, 4]]);
+});
