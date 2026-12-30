@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { calcularNota, nomeVersao, lerListaAlunos, leiturasDivergem, pesosIniciais } from "../src/nota.js";
+import { calcularNota, nomeVersao, leiturasDivergem, pesosIniciais } from "../src/nota.js";
 import { colunasDe, duvidasDe, juntarColunas, leiturasQueValem, pendentesDe, porExtenso } from "../src/revisao.js";
 import { conteudoQR, separarQR } from "../src/qr.js";
 import { layoutDoModelo, layoutDoQR, layoutT001 } from "../src/modelos.js";
@@ -48,12 +48,6 @@ test("sem certeza do tipo ou do gabarito, não há nota", () => {
 test("aviso de leitura fica marcado para conferir", () => {
   const r = calcularNota(leitura("A", 0, {}, [{ questao: 15, motivo: "rasura" }]), prova, linhas);
   assert.deepEqual([r.nota, r.conferir], [4, ["15"]]);
-});
-
-test("lista de alunos: planilha, ponto e vírgula, homônimos e erros", () => {
-  const r = lerListaAlunos("1\tAna Lima\n2; Ana Lima\n\n3 Beto  \n2;Caio\n9");
-  assert.deepEqual(r.alunos, [{ id: "1", nome: "Ana Lima" }, { id: "2", nome: "Ana Lima" }, { id: "3", nome: "Beto" }]);
-  assert.equal(r.erros.length, 2);
 });
 
 test("QR Code e leituras repetidas", () => {

@@ -1,11 +1,12 @@
 // Tela "Turmas e provas": cadastro de turmas, provas e o gabarito de cada tipo de
 // prova (de 1 a 26 tipos, A a Z). Tudo fica só neste aparelho, e cada
 // mudança é guardada na hora. Os formatos dos dados estão em src/nota.js e aqui:
-//   turma = { id, nome, alunos: [ { id: "90101", nome: "Aluno Teste 2-01", chamada: "5" (opcional) } ] }
+//   turma = { id, nome, alunos: [ { id: "K7RWT" (criado em src/alunos.js), nome: "Aluno Teste", chamada: "5" (opcional) } ] }
 import { criarBanco, pedirPermanencia } from "./banco.js";
 import { esc, lerNumero } from "./texto.js";
+import { chamadaRepetida, juntarAlunos, lerChamada, lerNomes } from "../src/alunos.js";
 import { TAMANHOS, proximoCodigo, questoesDe } from "../src/modelos.js";
-import { MAX_VERSOES, NOME_FORMATO, faltamNoGabarito, formatoDe, lerListaAlunos, nomeVersao, pesosIniciais } from "../src/nota.js";
+import { MAX_VERSOES, NOME_FORMATO, faltamNoGabarito, formatoDe, nomeVersao, pesosIniciais } from "../src/nota.js";
 
 const banco = criarBanco("leitor-cadastro", ["turmas", "provas"]);
 
@@ -57,6 +58,7 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     const p = quadro.querySelector(".situacao");
     p.textContent = texto;
     p.classList.toggle("erro", erro);
+    if (erro) p.scrollIntoView({ block: "nearest" }); // numa turma grande, o aviso ficaria fora da tela
   }
   async function apagar(loja, lista, item, quadro, pergunta) {
     if (!confirm(pergunta)) return;
@@ -242,8 +244,12 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     el.innerHTML = `
       <summary><b class="titulo"></b> <span class="dados"></span></summary>
       <div class="campos"><label>Nome da turma<input class="nome-turma" value="${esc(turma.nome)}"></label></div>
-      <label class="lista-alunos">Alunos, um por linha: ID do cartão, nome e, se quiser, número da chamada. Dá para colar as colunas de uma planilha, nessa ordem.
-        <textarea rows="8" spellcheck="false" placeholder="90101; Aluno Teste 2-01; 5">${esc(turma.alunos.map((a) => `${a.id}; ${a.nome}${a.chamada ? `; ${a.chamada}` : ""}`).join("\n"))}</textarea></label>
+      <h3>Alunos</h3>
+      <div class="alunos-turma"></div>
+      <label class="lista-alunos">Acrescentar alunos, um por linha: o nome e, se quiser, o número da chamada. Dá para colar da planilha.
+        <textarea rows="5" spellcheck="false" placeholder="5; Aluno Teste"></textarea></label>
+      <button class="botao secundario pequeno acrescentar" type="button">Acrescentar</button>
+      <p class="dados">O programa cria o ID de cada aluno, que vai no cartão e não muda se você corrigir o nome ou a chamada. Não use a matrícula.</p>
       <p class="dados situacao" role="status"></p>
       <button class="apagar apagar-item" type="button">Apagar esta turma</button>`;
     const mostrarTitulo = () => {
@@ -251,19 +257,54 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
       el.querySelector("summary .dados").textContent = `${turma.alunos.length} ${turma.alunos.length === 1 ? "aluno" : "alunos"}`;
     };
     el.querySelector(".nome-turma").addEventListener("change", (e) => { turma.nome = e.target.value.trim(); mostrarTitulo(); guardar("turmas", turma, el); });
-    el.querySelector("textarea").addEventListener("change", (e) => {
-      const { alunos, erros } = lerListaAlunos(e.target.value);
-      for (const a of alunos) {
-        const outra = turmas.find((t) => t !== turma && t.alunos.some((x) => x.id === a.id));
-        if (outra) erros.push(`o ID ${a.id} já está na turma ${outra.nome}`);
-      }
-      if (erros.length) return situacao(el, `Lista não guardada: ${erros.slice(0, 5).join("; ")}${erros.length > 5 ? `; e mais ${erros.length - 5}` : ""}.`, true);
-      turma.alunos = alunos;
-      mostrarTitulo();
-      guardar("turmas", turma, el);
+    const lista = el.querySelector(".alunos-turma"), area = el.querySelector("textarea");
+    const mostrarAlunos = () => { lista.replaceChildren(...turma.alunos.map(linhaAluno)); mostrarTitulo(); };
+    function linhaAluno(aluno) {
+      const linha = document.createElement("div");
+      linha.className = "aluno";
+      linha.innerHTML = `<input class="chamada" inputmode="numeric" maxlength="3" placeholder="Nº" aria-label="Número da chamada" value="${esc(aluno.chamada)}">
+        <input class="nome-aluno" aria-label="Nome do aluno" value="${esc(aluno.nome)}"><span class="dados">${esc(aluno.id)}</span>
+        <button class="apagar" type="button" aria-label="Tirar ${esc(aluno.nome)}">Tirar</button>`;
+      const campoNome = linha.querySelector(".nome-aluno"), campoChamada = linha.querySelector(".chamada");
+      campoNome.addEventListener("change", () => {
+        const nome = campoNome.value.replace(/\s+/g, " ").trim();
+        if (!nome) { campoNome.value = aluno.nome; return situacao(el, "Não guardado: o aluno precisa de um nome.", true); }
+        campoNome.value = aluno.nome = nome;
+        guardar("turmas", turma, el);
+      });
+      campoChamada.addEventListener("change", () => {
+        const chamada = lerChamada(campoChamada.value);
+        const problema = chamada === null ? "a chamada é um número de até 3 algarismos"
+          : chamadaRepetida([...turma.alunos.filter((a) => a !== aluno), { chamada }]) ? `outro aluno já tem a chamada ${chamada}` : "";
+        if (problema) { campoChamada.value = aluno.chamada ?? ""; return situacao(el, `Não guardado: ${problema}.`, true); }
+        campoChamada.value = chamada;
+        if (chamada) aluno.chamada = chamada; else delete aluno.chamada;
+        guardar("turmas", turma, el);
+      });
+      linha.querySelector(".apagar").addEventListener("click", () => {
+        if (!confirm(`Tirar ${aluno.nome} da turma? Os cartões já impressos com o ID ${aluno.id} ficam sem dono, e acrescentar o aluno de novo cria outro ID.`)) return;
+        turma.alunos = turma.alunos.filter((a) => a !== aluno);
+        mostrarAlunos();
+        guardar("turmas", turma, el);
+      });
+      return linha;
+    }
+    el.querySelector(".acrescentar").addEventListener("click", async () => {
+      const { alunos: colados, erros } = lerNomes(area.value);
+      if (!erros.length && !colados.length) return situacao(el, "Escreva ou cole pelo menos um nome.", true);
+      const r = erros.length ? { erros } : juntarAlunos(turma.alunos, colados, turmas.flatMap((t) => t.alunos.map((a) => a.id)));
+      if (r.erros) return situacao(el, `Nada foi acrescentado: ${r.erros.slice(0, 5).join("; ")}${r.erros.length > 5 ? `; e mais ${r.erros.length - 5}` : ""}.`, true);
+      turma.alunos = r.alunos;
+      area.value = "";
+      mostrarAlunos();
+      await guardar("turmas", turma, el);
+      if (el.querySelector(".situacao").classList.contains("erro")) return;
+      situacao(el, [`${r.novos} ${r.novos === 1 ? "aluno acrescentado" : "alunos acrescentados"} e ${r.novos === 1 ? "guardado" : "guardados"} neste aparelho.`,
+        r.jaEstavam ? `${r.jaEstavam} já ${r.jaEstavam === 1 ? "estava" : "estavam"} na turma, com o mesmo ID.` : "",
+        r.homonimos.length ? `Confira: já havia aluno com este nome e outra chamada: ${r.homonimos.join(", ")}.` : ""].filter(Boolean).join(" "));
     });
     el.querySelector(".apagar-item").addEventListener("click", () => apagar("turmas", turmas, turma, el, `Apagar a turma "${turma.nome}" e a lista de alunos? As leituras dos cartões continuam guardadas.`));
-    mostrarTitulo();
+    mostrarAlunos();
     return el;
   }
 

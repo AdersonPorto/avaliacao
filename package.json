@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test testes/nota.teste.js testes/relatorio.teste.js testes/planilha.teste.js testes/cartoes.teste.js testes/envio.teste.js"
+    "test": "node --test testes/nota.teste.js testes/relatorio.teste.js testes/planilha.teste.js testes/alunos.teste.js testes/cartoes.teste.js testes/envio.teste.js"
   },
   "keywords": [],
   "author": "",
