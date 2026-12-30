@@ -15,11 +15,11 @@ const qrDe = (prova, aluno) => conteudoQR({ avaliacao: prova.codigo, aluno: alun
 /** O que impede de gerar os cartões, em frases para o professor. Lista vazia: tudo certo. */
 export function impedimentos(prova, alunos) {
   if (!prova.codigo) return ["A prova está sem código."];
-  if (!/^[A-Za-z0-9]+$/.test(prova.codigo)) return [`O código da prova (${prova.codigo}) só pode ter letras sem acento e números.`];
+  if (!/^[A-Za-z0-9]+$/.test(prova.codigo)) return [`O código da prova (${prova.codigo}) não cabe no QR Code. Crie uma prova nova para gerar os cartões.`];
   const ruins = alunos.filter((a) => !/^[A-Za-z0-9._-]+$/.test(a.id) || qrDe(prova, a).length > MAX_QR);
   if (!ruins.length) return [];
   const limite = MAX_QR - qrDe(prova, { id: "" }).length;
-  return [limite < 1 ? `O código da prova (${prova.codigo}) é comprido demais: use até 4 letras ou números.`
+  return [limite < 1 ? `O código da prova (${prova.codigo}) não cabe no QR Code. Crie uma prova nova para gerar os cartões.`
     : `Estes IDs não cabem no QR Code: ${ruins.slice(0, 5).map((a) => a.id).join(", ")}${ruins.length > 5 ? ` e mais ${ruins.length - 5}` : ""}. Use até ${limite} letras sem acento ou números.`];
 }
 

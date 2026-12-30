@@ -5,7 +5,7 @@
 import { criarBanco, pedirPermanencia } from "./banco.js";
 import { esc, lerNumero } from "./texto.js";
 import { chamadaRepetida, juntarAlunos, lerChamada, lerNomes } from "../src/alunos.js";
-import { TAMANHOS, proximoCodigo, questoesDe } from "../src/modelos.js";
+import { TAMANHOS, novoCodigo, questoesDe } from "../src/modelos.js";
 import { MAX_VERSOES, NOME_FORMATO, faltamNoGabarito, formatoDe, nomeVersao, pesosIniciais } from "../src/nota.js";
 
 const banco = criarBanco("leitor-cadastro", ["turmas", "provas"]);
@@ -19,7 +19,6 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
       <button class="botao" type="button"></button></div>
     <h2 class="secao">Provas</h2><div class="provas"></div>
     <div class="botoes-linha">${TAMANHOS.map((t) => `<button class="botao secundario nova-prova" type="button" data-tamanho="${t}">Nova prova de ${t} questões</button>`).join("")}</div>
-    <p class="dados erro sem-codigo" role="alert"></p>
     <h2 class="secao">Turmas</h2><div class="turmas"></div>
     <button class="botao secundario nova-turma" type="button">Nova turma</button>`;
   const $ = (s) => caixa.querySelector(s);
@@ -80,7 +79,6 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
       <summary><b class="titulo"></b> <span class="dados resumo-prova"></span></summary>
       <div class="campos">
         <label>Nome da prova<input class="nome-prova" value="${esc(prova.nome)}"></label>
-        <label>Código no QR Code (não mude depois de imprimir)<input class="codigo" maxlength="4" value="${esc(prova.codigo)}" autocapitalize="characters"></label>
         <label>A prova vale (nota máxima)<input class="valor" inputmode="decimal" value="${esc(String(prova.valor).replace(".", ","))}"></label>
       </div>
       <h3>Pontos por questão</h3>
@@ -98,7 +96,7 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     const mostrarTitulo = () => {
       q(".titulo").textContent = prova.nome || "Prova sem nome";
       const prontas = prova.versoes.filter((v) => !faltamNoGabarito(v, linhas).length).length;
-      q(".resumo-prova").textContent = `${prova.codigo ? `código ${prova.codigo}` : "sem código"} · ${prova.versoes.length} ${prova.versoes.length === 1 ? "tipo" : "tipos"} de prova, ${prontas} com gabarito completo`;
+      q(".resumo-prova").textContent = `${linhas.length} questões · código ${prova.codigo} · ${prova.versoes.length} ${prova.versoes.length === 1 ? "tipo" : "tipos"} de prova, ${prontas} com gabarito completo`;
       q(".mais").hidden = prova.versoes.length >= MAX_VERSOES;
       q(".mais").textContent = `Adicionar tipo ${nomeVersao(prova.versoes.length)}`;
       q(".menos").hidden = prova.versoes.length < 2;
@@ -107,25 +105,6 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     const salvar = () => { mostrarTitulo(); return guardar("provas", prova, el); };
 
     q(".nome-prova").addEventListener("change", (e) => { prova.nome = e.target.value.trim(); salvar(); });
-    q(".codigo").addEventListener("change", (e) => {
-      const codigo = e.target.value.trim();
-      if (!codigo) return situacao(el, "Não guardado: escreva o código que está no QR Code dos cartões.", true);
-      if (!/^[A-Za-z0-9]{1,4}$/.test(codigo)) return situacao(el, "Não guardado: o código tem até 4 letras sem acento ou números.", true);
-      if (provas.some((p) => p !== prova && p.codigo === codigo)) return situacao(el, `Não guardado: já há outra prova com o código ${codigo}.`, true);
-      const novas = questoesDe(codigo);
-      if (novas === linhas) { prova.codigo = codigo; return salvar(); }
-      // outro modelo de cartão, com outras questões: o gabarito não serve mais
-      if (prova.versoes.some((v) => Object.values(v.gabarito).some(Boolean)) && !confirm(`Os cartões ${codigo} têm ${novas.length} questões. Trocar o código e apagar os gabaritos desta prova?`)) {
-        e.target.value = prova.codigo;
-        return;
-      }
-      prova.codigo = codigo;
-      prova.pesos = { ...pesosIniciais(novas), ...prova.pesos };
-      for (const v of prova.versoes) v.gabarito = {};
-      const novo = quadroProva(prova, true);
-      el.replaceWith(novo);
-      guardar("provas", prova, novo);
-    });
     q(".valor").addEventListener("change", (e) => {
       const n = lerNumero(e.target.value);
       if (!n) return situacao(el, "Não guardado: o valor da prova precisa ser um número maior que zero.", true);
@@ -213,11 +192,10 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     return el;
   }
 
+  const codigoLivre = (tamanho) => novoCodigo(tamanho, provas.map((p) => p.codigo));
   for (const bt of caixa.querySelectorAll(".nova-prova")) {
     bt.addEventListener("click", async () => {
-      const codigo = novoCodigo(Number(bt.dataset.tamanho));
-      $(".sem-codigo").textContent = codigo ? "" : `Já foram criadas 99 provas de ${bt.dataset.tamanho} questões: não há mais códigos livres.`;
-      if (!codigo) return;
+      const codigo = codigoLivre(bt.dataset.tamanho);
       const prova = { nome: "Nova prova", codigo, valor: 4, pesos: pesosIniciais(questoesDe(codigo)), versoes: [{ nome: "A", gabarito: {} }] };
       provas.push(prova);
       const el = quadroProva(prova, true);
@@ -226,14 +204,10 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
       await guardar("provas", prova, el);
     });
   }
-  /** O código de uma prova apagada não volta: cartões impressos dela seriam corrigidos pela prova errada. */
-  function novoCodigo(tamanho) {
-    const chave = `ultimo-codigo-${tamanho}`;
-    let ultimo = "";
-    try { ultimo = localStorage.getItem(chave) ?? ""; } catch { /* sem o registro, valem as provas cadastradas */ }
-    const codigo = proximoCodigo(tamanho, [ultimo, ...provas.map((p) => p.codigo)]);
-    try { if (codigo) localStorage.setItem(chave, codigo); } catch { /* idem */ }
-    return codigo;
+  // prova de uma versão antiga da página, que podia ficar sem código: nenhum cartão dela foi impresso
+  for (const p of provas.filter((x) => !x.codigo)) {
+    p.codigo = codigoLivre(30);
+    await banco("provas", "readwrite", (l) => l.put(p));
   }
 
   // ---------- Turmas ----------

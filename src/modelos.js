@@ -1,5 +1,6 @@
 // Os modelos de cartão, cada um com quantos tipos de prova for preciso, de A a Z.
 import { blocos, calcularLayout } from "./layout.js";
+import { SIMBOLOS, sortearCodigo } from "./sorteio.js";
 import { separarQR, VERSOES_PADRAO } from "./qr.js";
 
 const QUESTOES = {
@@ -9,22 +10,20 @@ const QUESTOES = {
 // O código da avaliação vai no QR Code e diz também qual é o modelo, para o celular saber
 // onde procurar as bolinhas sem ter a prova cadastrada:
 //   "T001" e "T040"   o próprio modelo (cartões de teste)
-//   "3001" a "3099"   provas de 30 questões; "4001" a "4099", de 40 questões
+//   "P" ou "Q" e três sorteados   provas de 30 ("P7KD") e de 40 questões ("QM4X")
+//   "30xx" e "40xx"   o mesmo, nas provas criadas em 30/12/2026
 // Um código diferente desses usa o T001.
-const POR_TAMANHO = { 30: "T001", 40: "T040" };
+const POR_TAMANHO = { 30: { modelo: "T001", inicial: "P" }, 40: { modelo: "T040", inicial: "Q" } };
 export const TAMANHOS = Object.keys(POR_TAMANHO).map(Number);
+const FORMATO_CODIGO = new RegExp(`^([PQ])[${SIMBOLOS}]{3}$`);
 export function modeloDe(codigo) {
   if (Object.hasOwn(QUESTOES, codigo)) return codigo;
-  const m = String(codigo).match(/^(\d\d)\d\d$/);
-  return POR_TAMANHO[m?.[1]] ?? "T001";
+  const inicial = String(codigo).match(FORMATO_CODIGO)?.[1], antigo = String(codigo).match(/^(\d\d)\d\d$/)?.[1];
+  return (Object.values(POR_TAMANHO).find((t) => t.inicial === inicial) ?? POR_TAMANHO[antigo])?.modelo ?? "T001";
 }
 
-/** O próximo código de prova com esse número de questões, depois de todos os usados. Null se acabaram. */
-export function proximoCodigo(tamanho, usados) {
-  const numeros = usados.filter((c) => /^\d{4}$/.test(c) && c.startsWith(String(tamanho))).map((c) => Number(c.slice(2)));
-  const n = Math.max(0, ...numeros) + 1;
-  return n > 99 ? null : `${tamanho}${String(n).padStart(2, "0")}`;
-}
+/** Um código para uma prova nova. É sorteado, e não contado, para dois computadores não darem o mesmo a provas diferentes. */
+export const novoCodigo = (tamanho, usados, sorteio) => sortearCodigo(POR_TAMANHO[tamanho].inicial, 4, new Set(usados), sorteio);
 
 const prontas = new Map();
 
