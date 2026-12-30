@@ -84,7 +84,7 @@ export function criarTelaPlanilha({ caixa, cadastro, leituras, escolha, irParaNo
     const abrirLista = `<label class="botao ${campos ? "secundario " : ""}pequeno">Abrir lista de notas<input class="arquivo" type="file" accept=".csv,text/csv"></label>`;
     if (!campos && !lista) {
       caixa.innerHTML = `<div class="passo"><h2>Notas lidas no celular</h2>
-        <p>No celular, abra "Notas", toque em "Enviar ao computador" e escolha por onde mandar, como o Google Drive. Aqui, baixe o arquivo e abra:</p>
+        <p>No celular, abra "Notas", toque em "Enviar lista de notas" e escolha por onde mandar, como o Google Drive. Aqui, baixe o arquivo e abra:</p>
         <p>${abrirLista}</p><p class="dados erro erro-lista" role="alert"></p></div>`;
       caixa.querySelector(".arquivo").addEventListener("change", receberLista);
       guardar(); // sem nada para guardar, apaga o que havia

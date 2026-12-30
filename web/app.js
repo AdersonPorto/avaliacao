@@ -4,6 +4,8 @@ import { lerCartao, recortar, LIMITES } from "../src/leitor/ler-cartao.js";
 import { abrirCamera } from "./camera.js";
 import { carregarLeituras, guardarLeitura, guardarRevisao, apagarLeitura, apagarTodas } from "./guardar.js";
 import { abrirCadastro } from "./cadastro.js";
+import { criarTelaGerar } from "./gerar.js";
+import { abrirEnvio, enviarLeituras } from "./enviar.js";
 import { criarTelaNotas } from "./notas.js";
 import { criarTelaRelatorios } from "./relatorios.js";
 import { criarTelaPlanilha } from "./planilha.js";
@@ -11,12 +13,13 @@ import { criarTelaRevisao } from "./revisao.js";
 import { esc, comVirgula } from "./texto.js";
 import { calcularNota } from "../src/nota.js";
 import { duvidasDe, leiturasQueValem, pendentesDe, porExtenso, valoresFinais } from "../src/revisao.js";
+import { posicaoPorHora, separarChegada } from "../src/envio.js";
 import { separarQR } from "../src/qr.js";
 import { CODIGOS, layoutT001, layoutDoQR, questoesDe } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "30/12/2026, 2";
+const VERSAO = "30/12/2026, 3";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001(); // o cartão comum; o de cada leitura vem do QR Code (layoutDoQR)
@@ -36,8 +39,11 @@ const caixa = document.getElementById("leituras");
 const resumo = document.getElementById("resumo");
 const btApagarTodas = document.getElementById("apagar-todas");
 const alerta = document.getElementById("alerta");
+const chegada = document.getElementById("chegada");
+const btEnviar = document.getElementById("enviar-leituras");
+const entradaCelular = document.getElementById("leituras-do-celular");
 
-const leituras = []; // todas as que estão na tela, da mais antiga para a mais nova
+const leituras = []; // todas as que estão na tela, na ordem em que foram lidas
 const lidos = new Set(); // QR Codes dessas leituras, para avisar cartão repetido
 const quadros = new Map(); // leitura → quadro dela na tela
 let cadastro = null; // turmas e provas (null se o navegador não deixou abrir)
@@ -131,12 +137,16 @@ function notaDe(leitura) {
 }
 
 function incluir(leitura, aberta) {
-  leituras.push(leitura);
+  // uma leitura que chega do celular pode ser mais antiga que as daqui
+  const i = posicaoPorHora(leituras, leitura);
+  leituras.splice(i, 0, leitura);
   if (leitura.qr) lidos.add(leitura.qr);
   const bloco = criarBloco(leitura, aberta);
   quadros.set(leitura, bloco);
   atualizarQuadros(leitura.qr);
-  caixa.prepend(bloco);
+  const seguinte = quadros.get(leituras[i + 1]);
+  if (seguinte) seguinte.after(bloco); // na tela, a mais nova fica em cima
+  else caixa.prepend(bloco);
 }
 
 /** Uma leitura nova, apagada ou revisada muda o quadro das outras do mesmo cartão e a conta das dúvidas. */
@@ -200,7 +210,9 @@ const pontos = (x) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 
 /** Compara com as respostas esperadas do cartão de teste (pelo ID do QR Code). */
 function conferir(r) {
-  const esp = esperadas.cartoes.find((c) => c.aluno === separarQR(r.qr)?.aluno);
+  // só os cartões de teste têm resposta esperada; o mesmo aluno em outra prova não é um deles
+  const qr = separarQR(r.qr);
+  const esp = qr && esperadas.cartoes.find((c) => c.aluno === qr.aluno && separarQR(c.qr).avaliacao === qr.avaliacao);
   const comAviso = new Set(r.avisos.map((a) => String(a.questao)));
   const divergencias = [];
   let total = 0;
@@ -214,7 +226,7 @@ function conferir(r) {
   const semAviso = divergencias.filter((d) => !d.avisado).length;
   // sem o QR Code não dá para saber de quem é o cartão, e a imagem pode estar
   // mal encaixada: a leitura não é confiável
-  const [classe, texto] = !r.qr ? ["erro", "QR Code não lido: confira"] : !esp ? ["aviso", "Sem gabarito de teste"] : semAviso ? ["erro", `${semAviso} erro(s) sem aviso`]
+  const [classe, texto] = !r.qr ? ["erro", "QR Code não lido: confira"] : !esp ? (r.avisos.length ? ["aviso", "Lido, com dúvidas"] : ["ok", "Lido"]) : semAviso ? ["erro", `${semAviso} erro(s) sem aviso`]
     : divergencias.length ? ["aviso", "Divergência com aviso"] : r.avisos.length ? ["aviso", "Certo, com aviso"] : ["ok", "Tudo certo"];
   return { esp, divergencias, total, semAviso, selo: { texto, classe } };
 }
@@ -307,10 +319,62 @@ btApagarTodas.addEventListener("click", async () => {
   lidos.clear();
   falhas = 0;
   caixa.replaceChildren();
-  alerta.hidden = true;
+  alerta.hidden = chegada.hidden = true;
   contarDuvidas();
   atualizarResumo();
 });
+
+// ---------- Do celular ao computador ----------
+btEnviar.addEventListener("click", async () => {
+  btEnviar.disabled = true;
+  try {
+    const n = leituras.length;
+    const r = await enviarLeituras(leituras);
+    if (r !== "cancelado") avisarChegada(`${n} leitura(s) ${r === "enviado" ? "entregues ao aplicativo que você escolheu" : "salvas em um arquivo, nos downloads deste aparelho"}. No computador, abra o arquivo em "Abrir leituras do celular". Só apague daqui depois de ver as leituras lá.`);
+  } catch (e) { avisarFalha(`Não consegui preparar o envio (${e.message || e.name}). As leituras continuam neste aparelho.`); } finally { btEnviar.disabled = false; }
+});
+
+entradaCelular.addEventListener("change", async () => {
+  const [arquivo] = entradaCelular.files;
+  if (!arquivo) return;
+  alerta.hidden = chegada.hidden = true;
+  entradaCelular.disabled = true;
+  try {
+    const { leituras: chegaram, erro } = await abrirEnvio(arquivo);
+    if (erro) return avisarFalha(erro);
+    const { novas, revisoes } = separarChegada(leituras, chegaram);
+    let guardadas = 0;
+    try {
+      for (const l of novas) {
+        l.id = await guardarLeitura(l);
+        incluir(l, false);
+        guardadas++;
+      }
+      for (const { leitura, revisao } of revisoes) {
+        if (leitura.id !== undefined) await guardarRevisao(leitura.id, revisao);
+        leitura.revisao = revisao;
+        atualizarQuadros(leitura.qr);
+      }
+    } catch (e) {
+      return avisarFalha(`Só ${guardadas} de ${novas.length} leituras novas foram guardadas (${e.message || e.name}). Abra o mesmo arquivo de novo: o que já entrou não se repete.`);
+    } finally { atualizarResumo(); }
+    const repetidas = chegaram.length - novas.length;
+    const semProva = [...new Set(novas.map((l) => separarQR(l.qr)?.avaliacao).filter((c) => c && !cadastro?.provaDoCodigo(c)))];
+    avisarChegada([
+      `${novas.length} leitura(s) nova(s) do celular.`, repetidas ? `${repetidas} já estava(m) aqui.` : "",
+      revisoes.length ? `${revisoes.length} revisão(ões) feita(s) no celular foram aproveitadas.` : "",
+      semProva.length ? `Falta cadastrar neste computador a prova de código ${semProva.join(", ")}: sem ela não há nota.` : "",
+    ].filter(Boolean).join(" "));
+  } catch (e) { avisarFalha(`Não consegui abrir o arquivo (${e.message || e.name}).`); } finally {
+    entradaCelular.value = "";
+    entradaCelular.disabled = false;
+  }
+});
+
+function avisarChegada(texto) {
+  chegada.textContent = texto;
+  chegada.hidden = false;
+}
 
 function avisarFalha(texto) {
   alerta.textContent = texto;
@@ -374,7 +438,7 @@ function tabela(r, esp, corrigidas) {
 
 function atualizarResumo() {
   const n = leituras.length;
-  btApagarTodas.hidden = !n;
+  btApagarTodas.hidden = btEnviar.hidden = !n;
   if (!n && !falhas) { resumo.textContent = "Nenhuma leitura guardada neste aparelho."; return; }
   let total = 0, comAviso = 0, semAviso = 0;
   for (const l of leituras) {
@@ -383,22 +447,23 @@ function atualizarResumo() {
     semAviso += c.semAviso;
     comAviso += c.divergencias.length - c.semAviso;
   }
-  resumo.textContent = `${n} leitura(s) de ${lidos.size} cartão(ões)${falhas ? ` · ${falhas} foto(s) sem leitura` : ""} · ` +
-    `${total - comAviso - semAviso} de ${total} respostas iguais ao esperado · ` +
-    `${comAviso} diferente(s) com aviso · ${semAviso} diferente(s) sem aviso`;
+  resumo.textContent = `${n} leitura(s) de ${lidos.size} cartão(ões)${falhas ? ` · ${falhas} foto(s) sem leitura` : ""}`;
+  // a comparação só existe para os cartões de teste
+  if (total) resumo.textContent += ` · ${total - comAviso - semAviso} de ${total} respostas iguais ao esperado · ${comAviso} diferente(s) com aviso · ${semAviso} diferente(s) sem aviso`;
 }
 
 const rotulo = (q) => (q === "versao" ? "Tipo de prova" : /^\d+$/.test(String(q)) ? `Questão ${q}` : String(q));
 
-// ---------- Telas: Cartões, Dúvidas, Turmas e provas, Notas, Relatórios ----------
+// ---------- Telas: Ler cartões, Dúvidas, Turmas e provas, Gerar cartões, Notas, Relatórios ----------
 const abas = [...document.querySelectorAll("nav [data-tela]")];
-let mostrarNotas = () => {}, mostrarRelatorios = () => {}, telaPlanilha = null;
+let mostrarGerar = () => {}, mostrarNotas = () => {}, mostrarRelatorios = () => {}, telaPlanilha = null;
 function abrirTela(tela) {
   // a tela da planilha não tem botão próprio: abre pela de notas
   for (const a of abas) a.setAttribute("aria-pressed", a.dataset.tela === (tela === "tela-planilha" ? "tela-notas" : tela));
   for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== tela;
   if (tela === "tela-planilha") telaPlanilha?.mostrar();
   else telaPlanilha?.sair();
+  if (tela === "tela-gerar") mostrarGerar();
   if (tela === "tela-notas") mostrarNotas();
   if (tela === "tela-relatorios") mostrarRelatorios();
   if (tela === "tela-revisao") telaRevisao.mostrar();
@@ -432,12 +497,13 @@ try {
     caixa: document.getElementById("tela-cadastro"), criarExemplo,
     aoMudar: () => { for (const l of leituras) mostrarNota(l); },
   });
-  const escolha = { prova: null, turma: null }; // a mesma nas duas telas, enquanto a página está aberta
+  const escolha = { prova: null, turma: null }; // a mesma em todas as telas, enquanto a página está aberta
+  mostrarGerar = criarTelaGerar({ caixa: document.getElementById("tela-gerar"), cadastro, escolha, irParaCadastro: () => abrirTela("tela-cadastro") });
   mostrarNotas = criarTelaNotas({ caixa: document.getElementById("tela-notas"), cadastro, leituras, revisar, escolha, irParaPlanilha: () => { abrirTela("tela-planilha"); scrollTo(0, 0); } });
   mostrarRelatorios = criarTelaRelatorios({ caixa: document.getElementById("tela-relatorios"), cadastro, leituras, escolha, irParaNotas: () => abrirTela("tela-notas") });
   telaPlanilha = criarTelaPlanilha({ caixa: document.getElementById("tela-planilha"), cadastro, leituras, escolha, irParaNotas: () => abrirTela("tela-notas") });
 } catch (e) {
-  for (const id of ["tela-cadastro", "tela-notas", "tela-relatorios", "tela-planilha"]) document.getElementById(id).textContent = `Este navegador não deixou abrir o cadastro (${e.message || e.name}).`;
+  for (const id of ["tela-cadastro", "tela-gerar", "tela-notas", "tela-relatorios", "tela-planilha"]) document.getElementById(id).textContent = `Este navegador não deixou abrir o cadastro (${e.message || e.name}).`;
 }
 
 // leituras de antes: voltam para a tela ao abrir a página
@@ -453,4 +519,4 @@ if (telaPlanilha?.retomar()) {
   telaPlanilha.irAoPonto();
 }
 atualizarResumo();
-document.getElementById("abrir-camera").disabled = entrada.disabled = false;
+document.getElementById("abrir-camera").disabled = entrada.disabled = entradaCelular.disabled = false;

@@ -4,7 +4,7 @@
 //   turma = { id, nome, alunos: [ { id: "90101", nome: "Aluno Teste 2-01", chamada: "5" (opcional) } ] }
 import { criarBanco, pedirPermanencia } from "./banco.js";
 import { esc, lerNumero } from "./texto.js";
-import { CODIGOS, questoesDe } from "../src/modelos.js";
+import { TAMANHOS, proximoCodigo, questoesDe } from "../src/modelos.js";
 import { MAX_VERSOES, NOME_FORMATO, faltamNoGabarito, formatoDe, lerListaAlunos, nomeVersao, pesosIniciais } from "../src/nota.js";
 
 const banco = criarBanco("leitor-cadastro", ["turmas", "provas"]);
@@ -17,7 +17,8 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     <div class="exemplo leitura"><p class="dados"></p>
       <button class="botao" type="button"></button></div>
     <h2 class="secao">Provas</h2><div class="provas"></div>
-    <button class="botao secundario nova-prova" type="button">Nova prova</button>
+    <div class="botoes-linha">${TAMANHOS.map((t) => `<button class="botao secundario nova-prova" type="button" data-tamanho="${t}">Nova prova de ${t} questões</button>`).join("")}</div>
+    <p class="dados erro sem-codigo" role="alert"></p>
     <h2 class="secao">Turmas</h2><div class="turmas"></div>
     <button class="botao secundario nova-turma" type="button">Nova turma</button>`;
   const $ = (s) => caixa.querySelector(s);
@@ -77,7 +78,7 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
       <summary><b class="titulo"></b> <span class="dados resumo-prova"></span></summary>
       <div class="campos">
         <label>Nome da prova<input class="nome-prova" value="${esc(prova.nome)}"></label>
-        <label>Código no QR Code dos cartões<input class="codigo" value="${esc(prova.codigo)}" autocapitalize="characters"></label>
+        <label>Código no QR Code (não mude depois de imprimir)<input class="codigo" maxlength="4" value="${esc(prova.codigo)}" autocapitalize="characters"></label>
         <label>A prova vale (nota máxima)<input class="valor" inputmode="decimal" value="${esc(String(prova.valor).replace(".", ","))}"></label>
       </div>
       <h3>Pontos por questão</h3>
@@ -107,6 +108,7 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     q(".codigo").addEventListener("change", (e) => {
       const codigo = e.target.value.trim();
       if (!codigo) return situacao(el, "Não guardado: escreva o código que está no QR Code dos cartões.", true);
+      if (!/^[A-Za-z0-9]{1,4}$/.test(codigo)) return situacao(el, "Não guardado: o código tem até 4 letras sem acento ou números.", true);
       if (provas.some((p) => p !== prova && p.codigo === codigo)) return situacao(el, `Não guardado: já há outra prova com o código ${codigo}.`, true);
       const novas = questoesDe(codigo);
       if (novas === linhas) { prova.codigo = codigo; return salvar(); }
@@ -209,16 +211,28 @@ export async function abrirCadastro({ caixa, criarExemplo, aoMudar }) {
     return el;
   }
 
-  $(".nova-prova").addEventListener("click", async () => {
-    const livre = CODIGOS.find((c) => !provas.some((p) => p.codigo === c)) ?? "";
-    const prova = { nome: "Nova prova", codigo: livre, valor: 4, pesos: pesosIniciais(questoesDe(livre)), versoes: [{ nome: "A", gabarito: {} }] };
-    provas.push(prova);
-    const el = quadroProva(prova, true);
-    $(".provas").append(el);
-    mostrarExemplo();
-    await guardar("provas", prova, el);
-    if (!livre) situacao(el, "Escreva o código que está no QR Code dos cartões desta prova.", true);
-  });
+  for (const bt of caixa.querySelectorAll(".nova-prova")) {
+    bt.addEventListener("click", async () => {
+      const codigo = novoCodigo(Number(bt.dataset.tamanho));
+      $(".sem-codigo").textContent = codigo ? "" : `Já foram criadas 99 provas de ${bt.dataset.tamanho} questões: não há mais códigos livres.`;
+      if (!codigo) return;
+      const prova = { nome: "Nova prova", codigo, valor: 4, pesos: pesosIniciais(questoesDe(codigo)), versoes: [{ nome: "A", gabarito: {} }] };
+      provas.push(prova);
+      const el = quadroProva(prova, true);
+      $(".provas").append(el);
+      mostrarExemplo();
+      await guardar("provas", prova, el);
+    });
+  }
+  /** O código de uma prova apagada não volta: cartões impressos dela seriam corrigidos pela prova errada. */
+  function novoCodigo(tamanho) {
+    const chave = `ultimo-codigo-${tamanho}`;
+    let ultimo = "";
+    try { ultimo = localStorage.getItem(chave) ?? ""; } catch { /* sem o registro, valem as provas cadastradas */ }
+    const codigo = proximoCodigo(tamanho, [ultimo, ...provas.map((p) => p.codigo)]);
+    try { if (codigo) localStorage.setItem(chave, codigo); } catch { /* idem */ }
+    return codigo;
+  }
 
   // ---------- Turmas ----------
   function quadroTurma(turma, aberta) {
