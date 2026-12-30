@@ -29,12 +29,27 @@ export function criarEscolha({ provas, turmas }, escolha, aoMudar) {
   return el;
 }
 
+/** Nome de arquivo sem acentos nem símbolos: com eles, o navegador pode trocar o nome por "download". */
+const nomeSimples = (nome) => nome.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "_");
+
+/**
+ * Abre a lista de aplicativos do celular para o professor escolher por onde mandar o arquivo.
+ * Onde isso não existe, baixa. Devolve "enviado", "cancelado" ou "baixado".
+ */
+export async function compartilhar(nome, texto) {
+  const arquivo = new File([texto], nomeSimples(nome), { type: "text/csv" });
+  if (navigator.canShare?.({ files: [arquivo] })) {
+    try { await navigator.share({ files: [arquivo] }); return "enviado"; } catch (e) { if (e.name === "AbortError") return "cancelado"; }
+  }
+  baixar(nome, texto);
+  return "baixado";
+}
+
 /** Baixa um texto como arquivo. Ele é feito no próprio aparelho: nada é enviado. */
 export function baixar(nome, texto) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([texto], { type: "text/csv;charset=utf-8" }));
-  // sem acentos nem símbolos: com eles, o navegador pode trocar o nome por "download"
-  a.download = nome.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "_");
+  a.download = nomeSimples(nome);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
