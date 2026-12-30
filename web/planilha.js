@@ -151,7 +151,7 @@ export function criarTelaPlanilha({ caixa, cadastro, leituras, escolha, irParaNo
     pares.innerHTML = `
       <p><b>${quantos("lancar", "substituir")}</b> para lançar${quantos("igual") ? ` · <b>${quantos("igual")}</b> já na planilha` : ""}${quantos("existe") ? ` · <b>${quantos("existe")}</b> com outra coisa escrita` : ""}${quantos("bloqueada") ? ` · <b>${quantos("bloqueada")}</b> bloqueados` : ""} · <b>${quantos("sem-nota", "fora")}</b> sem nota</p>
       <p class="dados">Quem não tem nota final não recebe nada: a célula fica como está.</p>
-      ${quantos("bloqueada") ? `<p class="dados">Para desbloquear, escreva o número da chamada depois do nome, na lista da turma em "Turmas e provas"${lista ? ", no celular, e envie a lista de novo" : ""}.</p>` : ""}
+      ${quantos("bloqueada") ? `<p class="dados">Para desbloquear, escreva o número da chamada antes do nome, na lista de alunos da turma em "Turmas e provas"${lista ? ", no celular, e envie a lista de novo" : ""}.</p>` : ""}
       ${comNotaFora.length ? `<p class="dados erro">${alunosTexto(comNotaFora.length)} com nota não ${comNotaFora.length === 1 ? "está" : "estão"} na planilha com esse nome: ${esc(comNotaFora.map((s) => `${s.aluno.nome} (${nota(s.r.nota)})`).join("; "))}.</p>` : ""}
       <div class="rolar"><table class="notas"><tr>${planilha.chamada === null ? "" : "<th>Nº</th>"}<th>Aluno na planilha</th><th>Nota</th><th>Situação</th></tr>
       ${itens.map((x) => `<tr class="${["sem-nota", "fora"].includes(x.estado) ? "falta" : ""}">${planilha.chamada === null ? "" : `<td>${esc(x.chamada)}</td>`}<td>${esc(x.nome)}</td><td><b>${nota(x.nota)}</b></td><td class="${classe(x)}">${situacao(x)}</td></tr>`).join("")}</table></div>`;

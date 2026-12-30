@@ -2,7 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { conferirDepois, conferirPlanilha, lerListaDeNotas, lerPlanilha, letraDaColuna, pedacosParaColar, separarCelulas } from "../src/planilha.js";
-import { lerListaAlunos } from "../src/nota.js";
 import { paraCSV, tabelaDeNotas } from "../src/relatorio.js";
 
 const sit = (nome, nota, mais = {}) => ({ aluno: { id: nome, nome, ...(mais.chamada && { chamada: mais.chamada }) }, lida: true, final: true, provisoria: false, obs: [], r: { nota }, ...mais });
@@ -82,12 +81,6 @@ test("conferência depois de colar", () => {
   assert.equal(ver("1\tA\t1,4\t", "2\tB\t2\t2").erradas.length, 1);
   assert.deepEqual(ver("1\tA\t9\t3,84", "2\tB\t2\t2").mudaram, [{ celula: "C2", antes: "1,4", depois: "9" }]);
   assert.match(ver("2\tB\t2\t2", "1\tA\t1,4\t3,84").erro, /ordem/);
-});
-
-test("lista de alunos com a chamada, que é opcional", () => {
-  const r = lerListaAlunos("1; Ana Lima; 7\n2\tBeto\t12\n3 Caio\n4; Davi; 7");
-  assert.deepEqual(r.alunos.slice(0, 3), [{ id: "1", nome: "Ana Lima", chamada: "7" }, { id: "2", nome: "Beto", chamada: "12" }, { id: "3", nome: "Caio" }]);
-  assert.match(r.erros[0], /chamada 7/);
 });
 
 // Como o aplicativo do celular copia (vídeo de 30/12/2026): antes de cada linha, outra só com o número dela.

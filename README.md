@@ -28,6 +28,8 @@ Requisitos: `QG_Requisitos_Aplicativos_de_Avaliacao_v1_1.md` (pasta Documentos_Q
   planilha, confere os pares e cola de volta só as notas. O andamento fica guardado no aparelho
   por até um dia (a página pode fechar enquanto o professor está na planilha). Nada é enviado.
   No computador, a mesma tela também abre uma lista de notas em CSV mandada por "Enviar lista de notas".
+- `src/alunos.js` — lista de alunos: lê os nomes colados e sorteia o ID de cada um (5 letras e números). O ID não muda ao corrigir
+  o nome ou a chamada. A matrícula não é usada.
 - `src/cartoes.js` e `web/gerar.js` — tela "Gerar cartões": o PDF dos cartões de uma turma, dois por folha A4, feito no próprio
   navegador. O código da prova diz o modelo: `30xx` tem 30 questões e `40xx` tem 40 (`src/modelos.js`), e assim o celular lê
   o cartão sem ter a prova cadastrada. Código e ID do aluno somam até 9 letras, para o QR Code continuar no tamanho testado.

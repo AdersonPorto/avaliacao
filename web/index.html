@@ -30,6 +30,13 @@
   .botao:disabled { opacity: .5; cursor: default; }
   .alunos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 16px; margin-top: 8px; }
   .alunos .dados { margin: 0; }
+  .aluno { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--borda); }
+  .aluno input { margin: 0; padding: 8px; }
+  .aluno .chamada { width: 58px; flex: none; }
+  .aluno .nome-aluno { flex: 1 1 180px; width: auto; min-width: 0; }
+  .aluno .dados { margin: 0; width: 4em; }
+  .aluno .apagar { margin: 0; padding: 6px 10px; }
+  .lista-alunos { margin: 14px 0 8px; }
   #chegada { border: 1.5px solid var(--ok); border-radius: 10px; padding: 10px 14px; margin: 0 0 16px; }
   /* câmera em tela cheia */
   body.com-camera { overflow: hidden; }
@@ -188,7 +195,7 @@
   // O navegador guarda os arquivos por alguns minutos e, logo depois de uma
   // publicação, abriria o leitor antigo. Aqui cada arquivo é conferido com o site
   // antes de abrir (só baixa de novo o que mudou). Sem internet, segue com o guardado.
-  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "gerar.js", "enviar.js", "vendor/qrcode.js", "notas.js", "relatorios.js", "planilha.js", "revisao.js", "texto.js", ...["nota", "relatorio", "planilha", "revisao", "qr", "layout", "modelos", "exemplo", "cartoes", "desenhar-pdf", "envio"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
+  const arquivos = ["app.js", "camera.js", "guardar.js", "banco.js", "cadastro.js", "gerar.js", "enviar.js", "vendor/qrcode.js", "notas.js", "relatorios.js", "planilha.js", "revisao.js", "texto.js", ...["nota", "relatorio", "planilha", "revisao", "qr", "layout", "modelos", "exemplo", "alunos", "cartoes", "desenhar-pdf", "envio"].map((n) => `../src/${n}.js`), ...["ler-cartao", "marcadores", "geometria", "luz", "alinhar"].map((n) => `../src/leitor/${n}.js`)];
   await Promise.all(arquivos.map((a) => fetch(a, { cache: "no-cache" }).then((r) => r.arrayBuffer()).catch(() => {})));
   await import("./app.js");
 </script>
