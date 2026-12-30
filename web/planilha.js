@@ -65,7 +65,7 @@ export function criarTelaPlanilha({ caixa, cadastro, leituras, escolha, irParaNo
       if (x.estado === "igual") return `já está lá${mais}`;
       if (x.estado === "existe" || x.estado === "substituir")
         return `<label class="trocar"><input type="checkbox" data-linha="${x.linha}"${x.estado === "substituir" ? " checked" : ""}>Trocar "${esc(x.atual)}"</label>${mais}`;
-      return `${x.estado === "bloqueada" ? "bloqueado: " : ""}${esc(x.motivo)}`;
+      return `${x.estado === "bloqueada" ? "bloqueado: " : ""}${esc(x.motivo)}${x.atual ? `<br><span class="dados">já tem "${esc(x.atual)}", que fica como está</span>` : ""}`;
     };
     const classe = (x) => ({ existe: "aviso", substituir: "aviso", bloqueada: "erro" })[x.estado] ?? "";
     const comNotaFora = semLinha.filter((s) => s.final);
@@ -92,13 +92,13 @@ export function criarTelaPlanilha({ caixa, cadastro, leituras, escolha, irParaNo
     const el = caixa.querySelector(".colar");
     const pedacos = pedacosParaColar(planilha, coluna, itens, separador);
     if (!pedacos.length) { el.innerHTML = `<p class="dados">Não há nota para lançar nesta planilha.</p>`; return; }
-    const celula = (i) => `${letraDaColuna(coluna)}${i + 1}`;
+    const celula = (i) => `${letraDaColuna(coluna)}${planilha.numeros[i]}`;
     el.innerHTML = `
       <div class="passo"><h2>3. Cole na planilha</h2>
         <p>${pedacos.length === 1 ? "Copie as notas, toque uma vez na célula indicada e cole." : `São ${pedacos.length} partes, para não mexer no que já está escrito. Copie e cole uma de cada vez.`}</p>
         ${pedacos.map((p, k) => `<div class="pedaco"><p>Célula <b>${celula(p.inicio)}</b>, na linha de <b>${esc(p.itens[0].nome)}</b></p>
           <button class="botao pequeno" type="button" data-pedaco="${k}">Copiar ${notasTexto(p.itens.length)}</button> <span class="dados" role="status"></span></div>`).join("")}
-        <p class="dados">As células valem se você copiou desde a A1. Se a linha do aluno não bater, pare e copie a planilha de novo.</p></div>
+        <p class="dados">Antes de colar, veja se a célula está mesmo na linha desse aluno. Se não estiver, pare e copie a planilha de novo, desde a célula A1.</p></div>
       <div class="passo"><h2>4. Confira o resultado</h2>
         <p>Depois de colar, copie as mesmas linhas da planilha mais uma vez e cole aqui.</p>
         <textarea class="depois" rows="4" spellcheck="false" autocomplete="off" aria-label="Linhas da planilha depois de colar as notas"></textarea>

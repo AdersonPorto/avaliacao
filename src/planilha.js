@@ -27,18 +27,45 @@ export function separarCelulas(texto) {
   return linhas;
 }
 
+const ehNumeroDeLinha = (l) => l.length > 0 && /^\d+$/.test(l[0]) && l.slice(1).every((c) => !c);
+
+/**
+ * O aplicativo Google Planilhas do celular põe, antes de cada linha copiada, outra só com o número
+ * dela na planilha (a primeira pode vir sem). Tira essas linhas e guarda os números:
+ * { linhas, numeros }, em que numeros[i] é a linha da planilha onde está linhas[i].
+ * Sem elas, vale a contagem desde a célula A1. Se elas não se encaixam, devolve null: não adivinha.
+ */
+function separarNumeros(todas) {
+  const inicio = todas.length && ehNumeroDeLinha(todas[0]) ? 0 : 1;
+  const marcas = todas.filter((_, i) => i >= inicio && (i - inicio) % 2 === 0);
+  const numeros = marcas.map((l) => Number(l[0]));
+  const encaixam = marcas.length > 0 && marcas.every(ehNumeroDeLinha) && numeros.every((n, i) => n > (i ? numeros[i - 1] : inicio))
+    && (marcas.length > 1 || marcas[0].length === 1);
+  if (!encaixam) {
+    if (todas.filter((l) => l.length === 1 && ehNumeroDeLinha(l)).length > 1) return null;
+    return { linhas: todas, numeros: todas.map((_, i) => i + 1) };
+  }
+  if (inicio === 1) numeros.unshift(numeros[0] - 1);
+  const linhas = todas.filter((_, i) => i < inicio || (i - inicio) % 2 === 1);
+  while (linhas.at(-1)?.every((c) => !c)) linhas.pop();
+  return { linhas, numeros: numeros.slice(0, linhas.length) };
+}
+
 const NOMES_ALUNO = ["ALUNO", "ALUNOS", "ALUNO(A)", "NOME", "NOME DO ALUNO", "ESTUDANTE", "ESTUDANTES"];
 const NOMES_CHAMADA = ["N", "NO", "N.", "N.O", "NO.", "NUMERO", "CHAMADA", "NO CHAMADA"];
 
 /**
- * Entende o que foi colado. Devolve { erro } ou { linhas, cabecalho, aluno, chamada, colunas, sugerida }:
+ * Entende o que foi colado. Devolve { erro } ou { linhas, numeros, cabecalho, aluno, chamada, colunas, sugerida }:
+ *   numeros           a linha da planilha em que está cada uma
  *   cabecalho         a posição da linha dos títulos
  *   aluno, chamada    as colunas do nome e do número da chamada (chamada pode ser null)
  *   colunas           [{ indice, nome }]: as que podem receber a nota
  *   sugerida          o índice da coluna MULTI, ou null se não há exatamente uma
  */
 export function lerPlanilha(texto) {
-  const linhas = separarCelulas(texto);
+  const separadas = separarNumeros(separarCelulas(texto));
+  if (!separadas) return { erro: "Não entendi os números de linha que vieram junto com a cópia. Copie de novo, da célula A1 até a última linha dos alunos." };
+  const { linhas, numeros } = separadas;
   const cabecalho = linhas.findIndex((l) => l.some((c) => NOMES_ALUNO.includes(normalizar(c))));
   if (cabecalho < 0) return { erro: `Não achei a coluna "ALUNO". Copie desde a célula A1, com a linha dos títulos.` };
   const titulos = linhas[cabecalho].map(normalizar);
@@ -51,7 +78,7 @@ export function lerPlanilha(texto) {
   const colunas = titulos.flatMap((t, i) => (t && i !== aluno && i !== chamada ? [{ indice: i, nome: linhas[cabecalho][i] }] : []));
   if (!colunas.length) return { erro: "Não achei uma coluna para a nota. Copie também a coluna MULTI, mesmo vazia." };
   const multi = colunas.filter((c) => normalizar(c.nome) === "MULTI");
-  return { linhas, cabecalho, aluno, chamada, colunas, sugerida: multi.length === 1 ? multi[0].indice : null };
+  return { linhas, numeros, cabecalho, aluno, chamada, colunas, sugerida: multi.length === 1 ? multi[0].indice : null };
 }
 
 const mesmaChamada = (a, b) => normalizar(a).replace(/^0+(?=.)/, "") === normalizar(b).replace(/^0+(?=.)/, "");
@@ -120,6 +147,7 @@ export const textoDaNota = (n, separador = ",") => n.toFixed(2).replace(".", sep
  * Os pedaços da coluna para colar, de cima para baixo: [{ inicio, celulas, itens }].
  * Um pedaço só passa por cima de células vazias (colar vazio sobre vazio não muda nada).
  * Onde já há algo escrito que não vai ser trocado, ele termina: aquela célula não é tocada.
+ * Também termina onde faltam linhas na cópia (escondidas por um filtro, por exemplo).
  */
 export function pedacosParaColar(planilha, coluna, itens, separador = ",") {
   const gravar = new Map(itens.filter(vaiGravar).map((x) => [x.linha, x]));
@@ -127,6 +155,7 @@ export function pedacosParaColar(planilha, coluna, itens, separador = ",") {
   let atual = null, vazias = 0;
   for (let i = planilha.cabecalho + 1; i < planilha.linhas.length; i++) {
     const item = gravar.get(i);
+    if (planilha.numeros[i] !== planilha.numeros[i - 1] + 1) { atual = null; vazias = 0; }
     if (item) {
       if (!atual) pedacos.push(atual = { inicio: i, celulas: [], itens: [] });
       while (vazias) { atual.celulas.push(""); vazias--; }
@@ -166,7 +195,7 @@ export function conferirDepois(antes, depois, coluna, itens, separador = ",") {
     for (let c = 0; c < largura; c++) {
       if (c === coluna && gravados.has(i)) continue;
       const x = antes.linhas[i]?.[c] ?? "", y = depois.linhas[i]?.[c] ?? "";
-      if (x !== y) mudaram.push({ celula: `${letraDaColuna(c)}${i + 1}`, antes: x, depois: y });
+      if (x !== y) mudaram.push({ celula: `${letraDaColuna(c)}${antes.numeros[i] ?? i + 1}`, antes: x, depois: y });
     }
   return { certas, erradas, mudaram };
 }
