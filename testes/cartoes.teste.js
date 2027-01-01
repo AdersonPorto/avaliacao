@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { jsPDF } from "jspdf";
 import { gerarCartoes, impedimentos } from "../src/cartoes.js";
-import { layoutDoQR, layoutDoModelo, modeloDe, proximoCodigo, questoesDe } from "../src/modelos.js";
+import { layoutDoQR, layoutDoModelo, modeloDe, novoCodigo, questoesDe } from "../src/modelos.js";
 import { LETRAS, conteudoQR } from "../src/qr.js";
 
 const prova = (codigo, tipos = 4) => ({ codigo, nome: "Prova", versoes: Array.from({ length: tipos }, (_, i) => ({ nome: LETRAS[i], gabarito: {} })) });
@@ -15,14 +15,21 @@ test("o código da prova diz o modelo do cartão", () => {
   assert.equal(questoesDe("4001"), questoesDe("T040"));
 });
 
-test("cada prova nova recebe um código que ainda não foi usado", () => {
-  assert.equal(proximoCodigo(30, []), "3001");
-  assert.equal(proximoCodigo(30, ["T001", "3001", "3004", "4007", ""]), "3005");
-  assert.equal(proximoCodigo(40, ["4099"]), null);
+test("prova nova recebe um código sorteado, com o modelo certo e sem repetir", () => {
+  const usados = [];
+  for (let i = 0; i < 600; i++) {
+    const tamanho = i % 2 ? 40 : 30, c = novoCodigo(tamanho, usados);
+    assert.match(c, /^[PQ][B-DF-HJ-NP-TV-Z2-9]{3}$/);
+    assert.equal(questoesDe(c).length, tamanho);
+    assert.deepEqual(impedimentos(prova(c), alunos(1)), []);
+    usados.push(c);
+  }
+  assert.equal(new Set(usados).size, 600);
+  assert.equal(modeloDe("QUIZ"), "T001"); // um código antigo escrito à mão não muda de modelo
 });
 
 test("todos os tamanhos de prova cabem no cartão, com 1 a 26 tipos, e o leitor acha a mesma planta", () => {
-  for (const codigo of ["3001", "4001"]) for (let n = 1; n <= 26; n++) {
+  for (const codigo of ["3001", "4001", "P7KD", "QM4X"]) for (let n = 1; n <= 26; n++) {
     const versoes = LETRAS.slice(0, n);
     const planta = layoutDoModelo(codigo, { versoes, versoesNoFim: true });
     assert.equal(layoutDoQR(conteudoQR({ avaliacao: codigo, aluno: "90401", versoes, versoesNoFim: true })), planta);

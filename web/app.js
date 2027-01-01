@@ -19,7 +19,7 @@ import { CODIGOS, layoutT001, layoutDoQR, questoesDe } from "../src/modelos.js";
 import { provaFicticia } from "../src/exemplo.js";
 
 // aparece no alto da página, para saber qual leitor está aberto: mude a cada publicação
-const VERSAO = "30/12/2026, 4";
+const VERSAO = "30/12/2026, 5";
 document.getElementById("versao").textContent = VERSAO;
 
 const layout = layoutT001(); // o cartão comum; o de cada leitura vem do QR Code (layoutDoQR)
@@ -363,7 +363,7 @@ entradaCelular.addEventListener("change", async () => {
     avisarChegada([
       `${novas.length} leitura(s) nova(s) do celular.`, repetidas ? `${repetidas} já estava(m) aqui.` : "",
       revisoes.length ? `${revisoes.length} revisão(ões) feita(s) no celular foram aproveitadas.` : "",
-      semProva.length ? `Falta cadastrar neste computador a prova de código ${semProva.join(", ")}: sem ela não há nota.` : "",
+      semProva.length ? `Sem nota por enquanto: a prova de código ${semProva.join(", ")} não está neste aparelho. Abra o arquivo no computador em que ela foi criada.` : "",
     ].filter(Boolean).join(" "));
   } catch (e) { avisarFalha(`Não consegui abrir o arquivo (${e.message || e.name}).`); } finally {
     entradaCelular.value = "";

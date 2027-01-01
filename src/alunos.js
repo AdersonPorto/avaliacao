@@ -2,23 +2,12 @@
 // cada um, que vai no QR Code do cartão. Só regras, sem tela.
 //   aluno = { id: "K7RWT", nome: "Aluno Teste", chamada: "5" (opcional) }
 import { normalizar } from "./planilha.js";
+import { sortearCodigo } from "./sorteio.js";
 
-// Sem vogais (para não formar palavras) nem 0 e 1 (parecidos com O e I). A primeira é
-// sempre letra: assim um ID novo nunca é igual aos dos cartões de teste, só com números.
-const INICIAIS = "BCDFGHJKLMNPQRSTVWXYZ";
-const SIMBOLOS = INICIAIS + "23456789";
 const TAMANHO = 5; // o que cabe no QR Code testado, junto com o código da prova
 
-const sortear = (n) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
-
-/** Um ID que ninguém usa. É sorteado, e não contado, para dois computadores não criarem os mesmos. */
-export function novoId(usados, sorteio = sortear) {
-  for (;;) {
-    let id = INICIAIS[sorteio(INICIAIS.length)];
-    while (id.length < TAMANHO) id += SIMBOLOS[sorteio(SIMBOLOS.length)];
-    if (!usados.has(id)) return id;
-  }
-}
+/** Um ID que ninguém usa. A primeira é sempre letra: nunca é igual aos dos cartões de teste, só com números. */
+export const novoId = (usados, sorteio) => sortearCodigo("", TAMANHO, usados, sorteio);
 
 /** Deixa a chamada como número curto ("05" → "5"). Vazia vira "". Null se não é um número de até 3 algarismos. */
 export function lerChamada(texto) {
